@@ -129,10 +129,10 @@ def release_fixture():
 
 
 class KitContract(unittest.TestCase):
-    def test_disabled_main_refuses_before_file_or_argument_effects(self):
+    def test_bound_main_refuses_without_the_explicit_flag(self):
         with patch.object(kit, 'read_exact', side_effect=AssertionError('unexpected read')):
-            with patch.object(kit.argparse, 'ArgumentParser', side_effect=AssertionError('unexpected parsing')):
-                with self.assertRaisesRegex(kit.Refused, 'build_source_unbound'):
+            with patch.object(kit.sys, 'argv', ['build_kit.py']):
+                with self.assertRaisesRegex(kit.Refused, 'explicit_build_required'):
                     kit.main()
 
     def test_duplicate_and_nonfinite_json_refused(self):

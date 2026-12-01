@@ -1,0 +1,76 @@
+# The kit's tar.gz and zip files are artifacts of this workflow, not files in git.
+# source.tar.gz is packed from the omegahive commit named in kit-inputs.json when a
+# read token for that private repository is already available. This file does not
+# create that token. The zip and UI tar are the copies already in ci/linux-x86/inputs.
+name: kit-archives
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: kit-archives-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  archives:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Hive commit
+        id: pin
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, sys
+          commit = json.loads(pathlib.Path('release/deploy/linux/kit-inputs.json').read_text())['github']['commit']
+          if not re.fullmatch(r'[a-f0-9]{40}', commit):
+              sys.exit('kit-inputs.json has no hive commit')
+          pathlib.Path(os.environ['GITHUB_OUTPUT']).write_text(f'commit={commit}\n')
+          PY
+
+      - name: Read token for the private hive
+        id: hive-token
+        env:
+          TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "OMEGAHIVE_READ_TOKEN is not set. source.tar.gz is not packed on this run."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.hive-token.outputs.present == 'true'
+        with:
+          repository: omega-flagship/omegahive
+          ref: ${{ steps.pin.outputs.commit }}
+          path: hive-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+
+      - name: Pack the archives
+        run: |
+          if [ "${{ steps.hive-token.outputs.present }}" = true ]; then
+            python3 release/deploy/linux/pack_kit_archives.py --hive hive-src
+          else
+            python3 release/deploy/linux/pack_kit_archives.py
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-archives
+          path: |
+            release/deploy/linux/kit-inputs/omegaassist.zip
+            release/deploy/linux/kit-inputs/omegadesign.zip
+            release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
+            release/deploy/linux/kit-inputs/source.tar.gz
+          if-no-files-found: ignore

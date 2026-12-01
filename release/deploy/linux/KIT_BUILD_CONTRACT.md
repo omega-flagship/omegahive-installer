@@ -31,8 +31,9 @@ The packager verifies the entire UI tar against the manifest: every declared fil
 
 The builder packages the already-built UI only after these checks. The user's installer runs no `node`, `npm`, or UI build step, and does not need Node for the UI.
 
-The GitHub subject binds the repository, exact `release/linux-test-20261028`
-branch, full commit and tree, one unsigned HTTPS release-asset tarball URL, and
+The GitHub subject binds the repository `omega-flagship/omegahive`, the branch
+named `BOUND_BRANCH` in `build_kit.py` (this bind: `main`), the commit and the
+file tree of the supplied tarball, one unsigned HTTPS release-asset tarball URL, and
 one top-level tar prefix. The URL is provenance data; the builder makes no HTTP
 request. Both architecture rows must reference the same source tarball object.
 Their explicit `source_payload.prefix` must exactly equal `github.source_prefix`:
