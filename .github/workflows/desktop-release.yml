@@ -56,6 +56,7 @@ jobs:
           repository: omega-flagship/omegahive
           ref: ${{ steps.pin.outputs.commit }}
           path: hive-src
+          submodules: recursive
           persist-credentials: false
           token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
 
@@ -111,7 +112,8 @@ jobs:
           HIVE_USER: hiveowner
         run: |
           sudo useradd --create-home --shell /bin/bash "$HIVE_USER"
-          printf '%s ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/loginctl enable-linger %s\n' "$HIVE_USER" "$HIVE_USER" | sudo tee /etc/sudoers.d/90-omegahive-ci >/dev/null
+          printf '%s ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake ninja-build pkg-config libssl-dev libgmp-dev libedit-dev libpcre2-dev libyaml-dev zlib1g-dev libarchive-dev sqlite3 xz-utils acl util-linux dbus-user-session xdg-utils procps, /usr/bin/loginctl enable-linger %s\n' "$HIVE_USER" "$HIVE_USER" | sudo tee /etc/sudoers.d/90-omegahive-ci >/dev/null
+          printf 'Defaults!/usr/bin/apt-get env_keep += "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l"\n' | sudo tee -a /etc/sudoers.d/90-omegahive-ci >/dev/null
           sudo chmod 0440 /etc/sudoers.d/90-omegahive-ci
           sudo visudo -cf /etc/sudoers.d/90-omegahive-ci
           sudo install -o "$HIVE_USER" -m 0700 release/deploy/linux/kit-output/omegahive-linux.sh "/home/$HIVE_USER/omegahive-linux.sh"
@@ -133,11 +135,23 @@ jobs:
           echo "::add-mask::$code"
           printf '%s\n' "$out" | sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g'
           port=$(printf '%s' "$link" | sed -E 's#http://127.0.0.1:([0-9]+)/.*#\1#')
-          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8700/api/auth/local/exchange \
+          status=$(curl -s -o /tmp/exchange.json -w '%{http_code}' -X POST http://127.0.0.1:8700/api/auth/local/exchange \
             -H "Host: 127.0.0.1:$port" -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
-            --data "{\"code\":\"$code\"}")
+            --data "{\"code\":\"$code\"}" -c /tmp/cookies)
           echo "exchange HTTP $status"
           test "$status" = 200
+          again=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8700/api/auth/local/exchange \
+            -H "Host: 127.0.0.1:$port" -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
+            --data "{\"code\":\"$code\"}")
+          echo "reused link HTTP $again (must not be 200)"
+          test "$again" != 200
+          tok=$(python3 -c "import json; d=json.load(open('/tmp/exchange.json')); print(d.get('token') or d.get('session') or '')")
+          if [ -n "$tok" ]; then echo "::add-mask::$tok"; fi
+          auth=()
+          if [ -n "$tok" ]; then auth=(-H "Authorization: Bearer $tok"); fi
+          me=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies "${auth[@]}" -H "Host: 127.0.0.1:$port" http://127.0.0.1:8700/api/auth/me)
+          echo "signed-in /api/auth/me HTTP $me"
+          test "$me" = 200
 
       - name: Publish the three files together
         env:
