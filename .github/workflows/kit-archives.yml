@@ -37,19 +37,15 @@ jobs:
           PY
 
       - name: Read token for the private hive
-        id: hive-token
         env:
           TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
         run: |
-          if [ -n "$TOKEN" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "OMEGAHIVE_READ_TOKEN is not set. source.tar.gz is not packed on this run."
+          if [ -z "$TOKEN" ]; then
+            echo "OMEGAHIVE_READ_TOKEN is not set. source.tar.gz cannot be packed."
+            exit 1
           fi
 
       - uses: actions/checkout@v4
-        if: steps.hive-token.outputs.present == 'true'
         with:
           repository: omega-flagship/omegahive
           ref: ${{ steps.pin.outputs.commit }}
@@ -59,18 +55,15 @@ jobs:
 
       - name: Pack the archives
         run: |
-          if [ "${{ steps.hive-token.outputs.present }}" = true ]; then
-            python3 release/deploy/linux/pack_kit_archives.py --hive hive-src
-          else
-            python3 release/deploy/linux/pack_kit_archives.py
-          fi
+          python3 release/deploy/linux/pack_kit_archives.py --hive hive-src
+          test -f release/deploy/linux/kit-inputs/source.tar.gz
 
       - uses: actions/upload-artifact@v4
         with:
           name: kit-archives
           path: |
+            release/deploy/linux/kit-inputs/source.tar.gz
             release/deploy/linux/kit-inputs/omegaassist.zip
             release/deploy/linux/kit-inputs/omegadesign.zip
             release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
-            release/deploy/linux/kit-inputs/source.tar.gz
-          if-no-files-found: ignore
+          if-no-files-found: error
