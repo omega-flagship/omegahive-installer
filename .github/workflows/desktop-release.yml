@@ -1,0 +1,155 @@
+# One desktop release: the Mac zip, the Windows zip, and omegahive-linux.sh.
+#
+# workflow_dispatch only. The Linux install runs before any tag or release exists.
+# If it fails, this workflow stops and publishes nothing.
+#
+# The Mac and Windows zips are built from the omegahive commit named in
+# release/deploy/linux/kit-inputs.json. That repository is private. The checkout
+# uses a read token when one is already available to this repository. This file
+# does not create that token. The zips use the test update channel.
+name: desktop-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Numeric version, such as 0.44'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version and the hive commit this kit is bound to
+        id: pin
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, sys
+          version = os.environ['VERSION']
+          if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+', version):
+              sys.exit('version must look like 0.44')
+          commit = json.loads(pathlib.Path('release/deploy/linux/kit-inputs.json').read_text())['github']['commit']
+          if not re.fullmatch(r'[a-f0-9]{40}', commit):
+              sys.exit('kit-inputs.json has no hive commit')
+          pathlib.Path(os.environ['GITHUB_OUTPUT']).write_text(
+              f'version={version}\ncommit={commit}\n')
+          PY
+
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegahive
+          ref: ${{ steps.pin.outputs.commit }}
+          path: hive-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+
+      - name: Pack the Linux kit archives
+        run: python3 release/deploy/linux/pack_kit_archives.py --hive hive-src
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-archives
+          path: |
+            release/deploy/linux/kit-inputs/source.tar.gz
+            release/deploy/linux/kit-inputs/omegaassist.zip
+            release/deploy/linux/kit-inputs/omegadesign.zip
+            release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Hive UI
+        working-directory: hive-src
+        run: |
+          python3 scripts/setup_core.py
+          cd hive/ui
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Mac and Windows zips
+        working-directory: hive-src
+        env:
+          UI_DIST_DIR: ${{ github.workspace }}/hive-src/hive/ui/dist
+          UPDATE_CHANNEL: test
+          UPDATE_PUBKEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          VERSION: ${{ steps.pin.outputs.version }}
+        run: |
+          RELEASE_NAME="mac-hive-v$VERSION" \
+            sh install/macos/make-mac-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/mac-hive.zip"
+          UI_DIST_ZIP="$RUNNER_TEMP/mac-hive.zip" RELEASE_NAME="win-hive-v$VERSION" UPDATE_CHANNEL=test \
+            sh install/windows/make-windows-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/win-hive.zip"
+
+      - name: Seal omegahive-linux.sh
+        run: |
+          rm -rf release/deploy/linux/kit-output
+          python3 -I -B -S release/deploy/linux/build_kit.py --build-reviewed-kit
+          test -f release/deploy/linux/kit-output/omegahive-linux.sh
+
+      - name: Install the sealed script on a fresh Ubuntu user
+        env:
+          HIVE_USER: hiveowner
+        run: |
+          sudo useradd --create-home --shell /bin/bash "$HIVE_USER"
+          printf '%s ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/loginctl enable-linger %s\n' "$HIVE_USER" "$HIVE_USER" | sudo tee /etc/sudoers.d/90-omegahive-ci >/dev/null
+          sudo chmod 0440 /etc/sudoers.d/90-omegahive-ci
+          sudo visudo -cf /etc/sudoers.d/90-omegahive-ci
+          sudo install -o "$HIVE_USER" -m 0700 release/deploy/linux/kit-output/omegahive-linux.sh "/home/$HIVE_USER/omegahive-linux.sh"
+          set +e
+          sudo -iu "$HIVE_USER" bash -c 'script -qec "sh ~/omegahive-linux.sh" /dev/null' > /tmp/install.out 2>&1
+          code=$?
+          set -e
+          sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g' /tmp/install.out
+          echo "install exit $code"
+          if [ "$code" -ne 0 ]; then
+            echo "Linux install failed. No release will be created."
+            exit "$code"
+          fi
+          U=$(id -u "$HIVE_USER")
+          sudo -iu "$HIVE_USER" env XDG_RUNTIME_DIR=/run/user/$U "/home/$HIVE_USER/.local/bin/omegahive" status --json
+          out=$(sudo -iu "$HIVE_USER" env XDG_RUNTIME_DIR=/run/user/$U "/home/$HIVE_USER/.local/bin/omegahive" open)
+          link=$(printf '%s\n' "$out" | grep -o 'http://127.0.0.1:[0-9]*/local-signin#[A-Za-z0-9_-]\{43\}' | head -1)
+          code=${link##*#}
+          echo "::add-mask::$code"
+          printf '%s\n' "$out" | sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g'
+          port=$(printf '%s' "$link" | sed -E 's#http://127.0.0.1:([0-9]+)/.*#\1#')
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8700/api/auth/local/exchange \
+            -H "Host: 127.0.0.1:$port" -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
+            --data "{\"code\":\"$code\"}")
+          echo "exchange HTTP $status"
+          test "$status" = 200
+
+      - name: Publish the three files together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pin.outputs.version }}
+        run: |
+          cp release/deploy/linux/kit-output/omegahive-linux.sh "$RUNNER_TEMP/omegahive-linux.sh"
+          cp release/deploy/linux/kit-output/omegahive-linux.sh.sha256 "$RUNNER_TEMP/omegahive-linux.sh.sha256"
+          gh release create "desktop-v$VERSION" \
+            "$RUNNER_TEMP/mac-hive.zip" \
+            "$RUNNER_TEMP/win-hive.zip" \
+            "$RUNNER_TEMP/omegahive-linux.sh" \
+            "$RUNNER_TEMP/omegahive-linux.sh.sha256" \
+            --title "Omega Hive $VERSION" \
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh, published together after the Linux install passed. The Mac and Windows zips are stamped as a test update channel."
