@@ -22,7 +22,7 @@ The outer `kit-inputs.json` keeps the seven-key `omegahive-linux-kit-inputs/1` s
 
 ## Prebuilt UI in the release manifest
 
-The pinned `release_manifest` artifact contains the separate release-manifest document. That document uses schema `studio-linux-user-release/2`; its `ui_prebuilt` field is nested inside the release manifest and does not add a key to `kit-inputs.json`. The release v2 contract has no `node_version` or per-platform `node` package. The historical kit packager R3 donor validates the earlier release-manifest schema. This disabled R7 Source successor implements v2 validation; its execution and release qualification remain unestablished.
+The pinned `release_manifest` artifact contains the separate release-manifest document. That document uses schema `studio-linux-user-release/2`; its `ui_prebuilt` field is nested inside the release manifest and does not add a key to `kit-inputs.json`. The release v2 contract has no `node_version` or per-platform `node` package. The historical kit packager R3 donor validates the earlier release-manifest schema. This R7 Source successor implements v2 validation. This bind's kit tests have been run. Release qualification remains open, and this file is not a publication.
 
 `ui_prebuilt` has exactly `archive`, `manifest`, `source_revision`, and `source_tree`. Each of `archive` and `manifest` is an exact `{path, bytes, sha256}` `ArtifactSpec`. Their local files must also be included in `kit-inputs.artifacts`; the builder verifies each file against its declared path, byte count, and SHA256. `source_revision` and `source_tree` must match the raw UI manifest's `source_commit` and `source_tree`. They describe the UI build source independently from the release tarball's `github.commit` and `github.tree`.
 
