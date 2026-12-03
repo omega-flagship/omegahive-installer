@@ -3,8 +3,8 @@
 # workflow_dispatch only. The Linux install runs before any tag or release exists.
 # If it fails, this workflow stops and publishes nothing.
 #
-# The Mac and Windows zips are built from the omegahive commit named in
-# release/deploy/linux/kit-inputs.json. That repository is private. The checkout
+# The hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
+# Linux, Mac, and Windows all ship the UI built from that commit. The checkout
 # uses a read token when one is already available to this repository. This file
 # does not create that token. The hive's public submodules are fetched afterwards,
 # without that token: a fine-grained token that lists only omegahive is refused
@@ -36,33 +36,69 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Version and the hive commit this kit is bound to
-        id: pin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Newest deploy pin
+        id: deploy
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "OMEGAHIVE_READ_TOKEN is not set."
+            exit 1
+          fi
           python3 - <<'PY'
-          import json, os, pathlib, re, sys
+          import os, re, sys
           version = os.environ['VERSION']
           if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+', version):
               sys.exit('version must look like 0.44')
-          commit = json.loads(pathlib.Path('release/deploy/linux/kit-inputs.json').read_text())['github']['commit']
+          PY
+          tag=$(gh api repos/omega-flagship/omegahive-deploy/git/matching-refs/tags/pr- --jq '.[].ref' \
+            | sed 's#refs/tags/##' | awk -F- '($2+0)>max {max=$2+0; name=$0} END {print name}')
+          test -n "$tag"
+          gh api "repos/omega-flagship/omegahive-deploy/contents/pins.json?ref=$tag" --jq .content | base64 -d > /tmp/pins.json
+          python3 - "$tag" <<'PY'
+          import json, os, pathlib, re, sys
+          tag = sys.argv[1]
+          pins = json.load(open('/tmp/pins.json'))
+          pins['tag'] = tag
+          json.dump(pins, open('/tmp/pins.json', 'w'))
+          commit = pins['repos']['omegahive']['commit']
           if not re.fullmatch(r'[a-f0-9]{40}', commit):
-              sys.exit('kit-inputs.json has no hive commit')
+              sys.exit('the deploy pin has no hive commit')
           pathlib.Path(os.environ['GITHUB_OUTPUT']).write_text(
-              f'version={version}\ncommit={commit}\n')
+              f"version={os.environ['VERSION']}\ntag={tag}\ncommit={commit}\n")
+          print(tag, commit)
           PY
 
       - uses: actions/checkout@v4
         with:
           repository: omega-flagship/omegahive
-          ref: ${{ steps.pin.outputs.commit }}
+          ref: ${{ steps.deploy.outputs.commit }}
           path: hive-src
           persist-credentials: false
           token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
 
-      - name: Pack the Linux kit archives
-        run: python3 release/deploy/linux/pack_kit_archives.py --hive hive-src
+      - name: Public submodules of the hive
+        working-directory: hive-src
+        run: git submodule update --init --recursive
+
+      - name: Hive UI, shared by Linux, Mac, and Windows
+        working-directory: hive-src/hive/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Pack the Linux kit archives for this deploy
+        run: |
+          python3 release/deploy/linux/pack_kit_archives.py \
+            --hive hive-src --deploy-pins /tmp/pins.json --ui-dist hive-src/hive/ui/dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -74,39 +110,24 @@ jobs:
             release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
           if-no-files-found: error
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Public submodules of the hive
-        working-directory: hive-src
-        run: git submodule update --init --recursive
-
-      - name: Hive UI
-        working-directory: hive-src
-        run: |
-          python3 scripts/setup_core.py
-          cd hive/ui
-          npm ci --no-audit --no-fund
-          npm run build
-
       - name: Mac and Windows zips
         working-directory: hive-src
         env:
           UI_DIST_DIR: ${{ github.workspace }}/hive-src/hive/ui/dist
           UPDATE_CHANNEL: test
           UPDATE_PUBKEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          VERSION: ${{ steps.pin.outputs.version }}
+          VERSION: ${{ steps.deploy.outputs.version }}
         run: |
+          # This public key is the desktop-build test stamp. Nobody signs updates with it,
+          # so these builds do not receive a signed update.
           RELEASE_NAME="mac-hive-v$VERSION" \
             sh install/macos/make-mac-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/mac-hive.zip"
           UI_DIST_ZIP="$RUNNER_TEMP/mac-hive.zip" RELEASE_NAME="win-hive-v$VERSION" UPDATE_CHANNEL=test \
             sh install/windows/make-windows-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/win-hive.zip"
 
       - name: Seal omegahive-linux.sh
+        env:
+          OMEGAHIVE_DEPLOY_COMMIT: ${{ steps.deploy.outputs.commit }}
         run: |
           rm -rf release/deploy/linux/kit-output
           python3 -I -B -S release/deploy/linux/build_kit.py --build-reviewed-kit
@@ -157,12 +178,28 @@ jobs:
           me=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies "${auth[@]}" -H "Host: 127.0.0.1:$port" http://127.0.0.1:8700/api/auth/me)
           echo "signed-in /api/auth/me HTTP $me"
           test "$me" = 200
+          core=$(sudo -iu "$HIVE_USER" bash -c 'find "$HOME/.local/share/omegahive/releases" -path "*/scripts/setup_core.py" | head -1')
+          test -n "$core"
+          sudo -iu "$HIVE_USER" /usr/bin/python3 "$core" --verify
+          created=$(curl -s -o /tmp/agent.json -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/agents" \
+            -H "Authorization: Bearer $tok" -H "Host: 127.0.0.1:$port" -H 'Content-Type: application/json' \
+            --data '{"name":"First mind","kind":"omega"}')
+          echo "create mind HTTP $created"
+          test "$created" = 200
+          python3 -c 'import json,sys; body=json.load(open("/tmp/agent.json")); sys.exit(0 if body.get("id") else 1)'
 
       - name: Publish the three files together
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.pin.outputs.version }}
+          VERSION: ${{ steps.deploy.outputs.version }}
+          DEPLOY_TAG: ${{ steps.deploy.outputs.tag }}
         run: |
+          python3 - <<'PY'
+          import json, sys
+          terms = json.load(open('release/deploy/linux/kit-inputs.json'))['forbidden_public_terms']
+          if terms == ['xqv-not-in-tree-9f3a']:
+              sys.exit('the scrub list is still the sentinel; the owner review has not replaced it')
+          PY
           cp release/deploy/linux/kit-output/omegahive-linux.sh "$RUNNER_TEMP/omegahive-linux.sh"
           cp release/deploy/linux/kit-output/omegahive-linux.sh.sha256 "$RUNNER_TEMP/omegahive-linux.sh.sha256"
           gh release create "desktop-v$VERSION" \
@@ -170,5 +207,7 @@ jobs:
             "$RUNNER_TEMP/win-hive.zip" \
             "$RUNNER_TEMP/omegahive-linux.sh" \
             "$RUNNER_TEMP/omegahive-linux.sh.sha256" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
             --title "Omega Hive $VERSION" \
-            --notes "Mac zip, Windows zip, and omegahive-linux.sh, published together after the Linux install passed. The Mac and Windows zips are stamped as a test update channel."
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. One UI build is in all three. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind."
