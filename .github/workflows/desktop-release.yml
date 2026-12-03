@@ -6,7 +6,9 @@
 # The Mac and Windows zips are built from the omegahive commit named in
 # release/deploy/linux/kit-inputs.json. That repository is private. The checkout
 # uses a read token when one is already available to this repository. This file
-# does not create that token. The zips use the test update channel.
+# does not create that token. The hive's public submodules are fetched afterwards,
+# without that token: a fine-grained token that lists only omegahive is refused
+# for every other repository, public ones included. The zips use the test update channel.
 name: desktop-release
 
 on:
@@ -56,7 +58,6 @@ jobs:
           repository: omega-flagship/omegahive
           ref: ${{ steps.pin.outputs.commit }}
           path: hive-src
-          submodules: recursive
           persist-credentials: false
           token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
 
@@ -79,6 +80,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Public submodules of the hive
+        working-directory: hive-src
+        run: git submodule update --init --recursive
 
       - name: Hive UI
         working-directory: hive-src
