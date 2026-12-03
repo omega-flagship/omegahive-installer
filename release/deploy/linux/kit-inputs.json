@@ -1,0 +1,82 @@
+{
+ "artifacts": [
+  {
+   "bytes": 81701,
+   "path": "install.py",
+   "sha256": "b7fc76044e7a9bbda762263223aecd0e3642b0d7b1a2cfcc561e62716112e083"
+  },
+  {
+   "bytes": 1496390,
+   "path": "release-manifest.json",
+   "sha256": "d096382ae896b3f292405a73eca81646a92a95fae3d9fdf809464335e5ea8d70"
+  },
+  {
+   "bytes": 61983507,
+   "path": "source.tar.gz",
+   "sha256": "a8c44d3fabdc3d45630453729239809620b8e5ab2f9a6c3a2f4359579e0fd228"
+  },
+  {
+   "bytes": 89685,
+   "path": "core.lock",
+   "sha256": "c8e7d4fd8488edb700ce875028dbafe847ca542529c24f41feee601e6e79555e"
+  },
+  {
+   "bytes": 495,
+   "path": "build.lock",
+   "sha256": "0a070c2d35b227ba1cefd84a8ad6a0d3a937ea8366a4af7c4e261dae6bc4cff1"
+  },
+  {
+   "bytes": 67497,
+   "path": "omegaassist.zip",
+   "sha256": "71d182fb8d47253e4e77a7e2e98cf12cd893a4a7c3556932a0371845d36f82b1"
+  },
+  {
+   "bytes": 423197,
+   "path": "omegadesign.zip",
+   "sha256": "3867126432bc6add54bf1d0b6bd246d0ccd1c241652b5a521da9513a07ea4e70"
+  },
+  {
+   "bytes": 24361,
+   "path": "bootstrap.py",
+   "sha256": "faf9f60b04417ed886a67a77a991975d8aba049c4f2a0881303404300a200d94"
+  },
+  {
+   "bytes": 1627,
+   "path": "studio-maker-template.json",
+   "sha256": "917fc8c77357ef076712e867e0f1026e8910fc0683b017f824111b2b5c62f0ee"
+  },
+  {
+   "bytes": 2588368,
+   "path": "ui-dist-r2.tar.gz",
+   "sha256": "37be24f5708146dfc881aaa4e915d7e02aff6fd2ea0adc5dfde34497b89dc4a9"
+  },
+  {
+   "bytes": 31997,
+   "path": "ui-dist-r2.manifest.json",
+   "sha256": "f5efdb6d987bdf8fc55ea41885d042b4c1f124e3abdb81002d6269ef498b8258"
+  }
+ ],
+ "forbidden_public_terms": [
+  "xqv-not-in-tree-9f3a"
+ ],
+ "github": {
+  "branch": "main",
+  "commit": "e2b00d535c8fcf70bf914b1c03157029e67a4b57",
+  "repository": "https://github.com/omega-flagship/omegahive",
+  "source_prefix": "omegahive",
+  "source_tarball_url": "https://github.com/omega-flagship/omegahive/releases/download/hive-e2b00d53/source.tar.gz",
+  "tree": "1dce1253e7ce76ac497ffb2af3bf603aa1d8b31c"
+ },
+ "installer_template": {
+  "bytes": 3895,
+  "path": "installer.sh",
+  "sha256": "6bfbf6f3d46d4cb85020ef6f6506926b96c5b8947df7e9cfa0af23c6989ab7fd"
+ },
+ "ready": true,
+ "release_manifest": {
+  "bytes": 1496390,
+  "path": "release-manifest.json",
+  "sha256": "d096382ae896b3f292405a73eca81646a92a95fae3d9fdf809464335e5ea8d70"
+ },
+ "schema": "omegahive-linux-kit-inputs/1"
+}
