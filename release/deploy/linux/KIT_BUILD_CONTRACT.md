@@ -74,7 +74,7 @@ of row order. Directory-named app ZIP entries must have compatible directory
 type (or no Unix type), zero uncompressed body/CRC, and an actually empty decoded
 body; a trailing slash cannot hide a symlink, regular-file type or payload.
 
-The local R2 source inventory verified the L0 `deploy/linux/` module paths in tree `a56a4f732610a6b43198ac4bf0652b83a5f790e4`. That inventory does not bind a later R3 deployment source or a GitHub release; each remains a separate subject requiring its own exact inventory. This bind adds the four `deploy/linux` files named above because commit `e2b00d53` has no such tree. The outer `install.py` is those same bytes.
+The local R2 source inventory verified the L0 `deploy/linux/` module paths in tree `a56a4f732610a6b43198ac4bf0652b83a5f790e4`. That inventory does not bind a later R3 deployment source or a GitHub release; each remains a separate subject requiring its own exact inventory. This bind adds the four `deploy/linux` files named above because the hive commit has no such tree. The outer `install.py` is those same bytes. The pipeline does not keep that commit frozen: each run reads the newest `pr-<n>` tag of omegahive-deploy and packs that tag's `pins.json` hive commit. The sealed script sets `HIVE_INSTALL_CORE=1`, and the installer then runs `scripts/setup_core.py`, which clones the pinned Omega and Iter revisions from the public repositories named in `core-dependency.json`. Those clones are not inside the archive.
 
 ## Scrub review
 
