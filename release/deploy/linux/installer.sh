@@ -16,6 +16,7 @@ if [ "$#" -ne 0 ]; then
 fi
 umask 077
 unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT PYTHONPATH PYTHONHOME
+export HIVE_INSTALL_CORE=1
 exec /usr/bin/python3 -I -B -S - "$0" "$BUNDLE_BYTES" "$BUNDLE_SHA256" <<'PY'
 import base64
 import hashlib

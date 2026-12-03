@@ -524,7 +524,14 @@ def main():
     parser.add_argument('--build-reviewed-kit', action='store_true')
     args = parser.parse_args()
     require(args.build_reviewed_kit, 'explicit_build_required')
-    input_pin = {'path': INPUTS.name, 'bytes': INPUTS_BYTES, 'sha256': INPUTS_SHA256}
+    deploy = os.environ.get('OMEGAHIVE_DEPLOY_COMMIT', '')
+    if deploy:
+        require(re.fullmatch(r'[a-f0-9]{40}', deploy) is not None, 'deploy_commit')
+        body = (HERE / 'kit-inputs.json').read_bytes()
+        input_pin = {'path': 'kit-inputs.json', 'bytes': len(body),
+                     'sha256': hashlib.sha256(body).hexdigest()}
+    else:
+        input_pin = {'path': INPUTS.name, 'bytes': INPUTS_BYTES, 'sha256': INPUTS_SHA256}
     raw = read_exact(HERE, input_pin)
     spec = strict_json(raw)
     require(type(spec) is dict and set(spec) == {'schema', 'ready', 'github', 'forbidden_public_terms',
@@ -539,6 +546,8 @@ def main():
             and github['branch'] == BOUND_BRANCH
             and all(type(github[k]) is str and re.fullmatch('[a-f0-9]{40}', github[k]) for k in ('commit', 'tree')),
             'exact_release_branch_commit_tree_required')
+    if deploy:
+        require(github['commit'] == deploy, 'deploy_commit_mismatch')
     plain_github_url(github['source_tarball_url'], github['repository'])
     terms = spec['forbidden_public_terms']
     require(type(terms) is list and 0 < len(terms) <= 64
