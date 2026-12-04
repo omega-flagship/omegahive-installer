@@ -120,8 +120,7 @@ def release_fixture():
             'core_roots': sorted(kit.ROOTS), 'python_version': '3.12.1', 'uv_version': '1.0.0',
             'swipl_version': '9.0.0', 'petta_commit': 'e' * 40, 'ui_prebuilt': ui_spec(manifest_raw),
             'platforms': {'x86_64': platform, 'aarch64': copy.deepcopy(platform)},
-            'apps': [{'id': name, 'path': name + '.zip', 'digest': 'sha256:' + 'd' * 64}
-                     for name in ('omegaassist', 'omegadesign')],
+            'apps': [{'id': 'omegadesign', 'path': 'omegadesign.zip', 'digest': 'sha256:' + 'd' * 64}],
             'bootstrap': {'helper': {'path': 'seed.py'}, 'seed': {'path': 'seed.json'}},
             'module_files': [], 'default_model': 'openrouter/example/model',
             'embedding_model': 'mock/hash', 'ssh_target': None}

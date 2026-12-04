@@ -51,6 +51,29 @@ def choose_tag(lines, version, specific):
     raise SystemExit(f'version must be latest or previous (got {version!r})')
 
 
+def runtime_pin(pins):
+    """The runtime the three installers share with that tag. Python stays a 3.12 standalone."""
+    runtime = pins.get('runtime') if isinstance(pins, dict) else None
+    if not isinstance(runtime, dict):
+        raise SystemExit('pins.json has no runtime object')
+    python = runtime.get('python')
+    swipl = runtime.get('swipl')
+    swipl_sha = runtime.get('swipl_sha256')
+    petta = runtime.get('petta')
+    janus = runtime.get('janus_swi')
+    if python != '3.12':
+        raise SystemExit(f'runtime.python is {python!r}, the installers ship the 3.12 standalone')
+    if not isinstance(swipl, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', swipl):
+        raise SystemExit('runtime.swipl is not a version')
+    if not isinstance(swipl_sha, str) or not re.fullmatch(r'[a-f0-9]{64}', swipl_sha):
+        raise SystemExit('runtime.swipl_sha256 is not 64 hex')
+    if not isinstance(petta, str) or not re.fullmatch(r'[a-f0-9]{40}', petta):
+        raise SystemExit('runtime.petta is not 40 hex')
+    if not isinstance(janus, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', janus):
+        raise SystemExit('runtime.janus_swi is not a version')
+    return {'python': python, 'swipl': swipl, 'swipl_sha256': swipl_sha, 'petta': petta, 'janus_swi': janus}
+
+
 def ui_pin(pins):
     """Return (image, api_version) or stop. The image is one digest, not a tag."""
     ui = pins.get('ui') if isinstance(pins, dict) else None

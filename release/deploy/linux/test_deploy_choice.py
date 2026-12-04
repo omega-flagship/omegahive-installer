@@ -43,6 +43,60 @@ class UiPin(unittest.TestCase):
             deploy_choice.ui_pin({'ui': {'image': 'ghcr.io/omega-flagship/omegahive-ui:pr-104', 'api_version': '1.15'}})
 
 
+class RuntimePin(unittest.TestCase):
+    def test_accepts_the_staging_shape(self):
+        pins = {'runtime': {'python': '3.12', 'swipl': '10.1.14', 'swipl_sha256': 'a' * 64,
+                            'petta': 'b' * 40, 'janus_swi': '1.5.3'}}
+        self.assertEqual(deploy_choice.runtime_pin(pins)['petta'], 'b' * 40)
+
+    def test_rejects_another_python(self):
+        pins = {'runtime': {'python': '3.11', 'swipl': '10.1.14', 'swipl_sha256': 'a' * 64,
+                            'petta': 'b' * 40, 'janus_swi': '1.5.3'}}
+        with self.assertRaises(SystemExit):
+            deploy_choice.runtime_pin(pins)
+
+
+class PackCreate(unittest.TestCase):
+    def test_zip_uses_the_plugin_version_and_records_the_digest(self):
+        root = Path(tempfile.mkdtemp())
+        (root / 'plugin.json').write_text(json.dumps({'id': 'omegadesign', 'version': '0.4.22'}))
+        ui = root / 'ui'
+        ui.mkdir()
+        (ui / 'bundle.lock.json').write_text('{}')
+        (root / 'program.py').write_text('x = 1\n')
+        dest = root / 'out.zip'
+        meta = pack_kit_archives.pack_create(root, dest)
+        self.assertEqual(meta['version'], '0.4.22')
+        self.assertEqual(meta['prefix'], 'omegadesign-release/0.4.22/')
+        self.assertTrue(meta['digest'].startswith('sha256:'))
+        self.assertEqual(len(meta['lock_sha256']), 64)
+
+
+class StampPins(unittest.TestCase):
+    def test_rewrites_the_runtime_and_create_lines(self):
+        import stamp_desktop
+        text = '\n'.join([
+            'SWIPL_TAG=V9.0.0', 'PETTA_COMMIT=' + 'a' * 40, 'JANUS_SWI_VERSION=1.0.0',
+            'OMEGADESIGN_VERSION=0.0.1', 'OMEGADESIGN_DIGEST=sha256:' + 'b' * 64,
+            'OMEGADESIGN_LOCK_SHA256=' + 'c' * 64, ''])
+        create = {'version': '0.4.22', 'digest': 'sha256:' + 'd' * 64, 'lock_sha256': 'e' * 64}
+        out = stamp_desktop.patch_pins(text, create, '10.1.14', 'f' * 40, '1.5.3')
+        self.assertIn('SWIPL_TAG=V10.1.14', out)
+        self.assertIn('PETTA_COMMIT=' + 'f' * 40, out)
+        self.assertIn('JANUS_SWI_VERSION=1.5.3', out)
+        self.assertIn('OMEGADESIGN_VERSION=0.4.22', out)
+
+    def test_adds_the_create_settings_after_the_port(self):
+        import stamp_desktop
+        text = 'printf \'HIVE_PORT=%s\\n\' "$P" > "$OH/hive.env"\nfi\n'
+        # The real command indents the printf. Build that shape.
+        text = '  printf \'HIVE_PORT=%s\\n\' "$P" > "$OH/hive.env"\nfi\n'
+        out = stamp_desktop.patch_command(text)
+        self.assertIn('HIVE_APP_INSTALLS=', out)
+        self.assertIn('HIVE_STUDIO_SESSIONS=on', out)
+        self.assertEqual(out.count('HIVE_APP_INSTALLS='), 2)
+
+
 class PackUi(unittest.TestCase):
     def test_records_the_image_commit_not_the_hive_tree(self):
         root = Path(tempfile.mkdtemp())

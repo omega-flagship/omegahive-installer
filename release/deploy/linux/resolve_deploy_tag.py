@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from deploy_choice import choose_tag
+from deploy_choice import choose_tag, runtime_pin
 
 QUERY = '''
 query($owner: String!, $name: String!, $endCursor: String) {
@@ -68,14 +68,21 @@ def main():
     with open(path, 'w') as handle:
         json.dump(pins, handle)
     commit = pins['repos']['omegahive']['commit']
+    design = pins['repos']['omegadesign-app']['commit']
     if re.fullmatch(r'[a-f0-9]{40}', commit) is None:
         raise SystemExit('the deploy pin has no hive commit')
+    if re.fullmatch(r'[a-f0-9]{40}', design) is None:
+        raise SystemExit('the deploy pin has no Create commit')
+    runtime = runtime_pin(pins)
     number = tag.split('-', 1)[1]
-    print(tag, commit)
+    print(tag, commit, design)
     output = os.environ.get('GITHUB_OUTPUT')
     if output:
         with open(output, 'a') as handle:
-            handle.write(f'tag={tag}\nnumber={number}\ncommit={commit}\n')
+            handle.write(
+                f"tag={tag}\nnumber={number}\ncommit={commit}\ndesign={design}\n"
+                f"swipl={runtime['swipl']}\nswipl_sha256={runtime['swipl_sha256']}\n"
+                f"petta={runtime['petta']}\njanus={runtime['janus_swi']}\n")
 
 
 if __name__ == '__main__':

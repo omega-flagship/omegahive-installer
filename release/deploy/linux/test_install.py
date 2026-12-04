@@ -35,7 +35,7 @@ def catalogue():
     platform['source_payload']['prefix'] = 'source-root'
     apps = [{'id': name, 'path': 'payload/' + name + '.zip', 'prefix': name + '/1/',
              'bytes': 1, 'sha256': 'c' * 64, 'digest': 'sha256:' + 'd' * 64,
-             'files': [row('plugin.json', b'{}')]} for name in ('omegaassist', 'omegadesign')]
+             'files': [row('plugin.json', b'{}')]} for name in ('omegadesign',)]
     return {'schema': 'studio-linux-user-release/2', 'ready': True, 'release_id': 'test-1',
             'source_revision': '1' * 40, 'source_tree': '2' * 40, 'petta_commit': '3' * 40,
             'min_free_bytes': 5 * 1024**3, 'core_roots': sorted(install.CORE_ROOTS),

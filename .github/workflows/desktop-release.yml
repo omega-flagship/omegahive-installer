@@ -13,6 +13,7 @@
 # token when one is already available to this repository. This file does not
 # create that token. The token must read omegahive, omegahive-deploy, and
 # omegahive-ui, and it must be able to pull ghcr.io/omega-flagship/omegahive-ui.
+# Create is the public omegadesign-app commit named by the same pins.
 # The hive's public submodules are fetched afterwards, without that token.
 # The zips use the test update channel.
 name: Create the omega hive installers
@@ -74,6 +75,13 @@ jobs:
         working-directory: hive-src
         run: git submodule update --init --recursive
 
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegadesign-app
+          ref: ${{ steps.deploy.outputs.design }}
+          path: design-src
+          persist-credentials: false
+
       - name: Pinned omegahive-ui dist
         env:
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
@@ -84,15 +92,15 @@ jobs:
       - name: Pack the Linux kit archives for this deploy
         run: |
           python3 release/deploy/linux/pack_kit_archives.py \
-            --hive hive-src --deploy-pins /tmp/pins.json \
-            --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
+            --hive hive-src --deploy-pins /tmp/pins.json --design-src design-src \
+            --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json" \
+            --create-stamp "$RUNNER_TEMP/create.json"
 
       - uses: actions/upload-artifact@v4
         with:
           name: kit-archives
           path: |
             release/deploy/linux/kit-inputs/source.tar.gz
-            release/deploy/linux/kit-inputs/omegaassist.zip
             release/deploy/linux/kit-inputs/omegadesign.zip
             release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
           if-no-files-found: error
@@ -107,10 +115,29 @@ jobs:
         run: |
           # This public key is the desktop-build test stamp. Nobody signs updates with it,
           # so these builds do not receive a signed update.
+          python3 - <<'PY'
+          import json, os, pathlib, shutil
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          meta = json.loads((temp / 'create.json').read_text())
+          src = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'release/deploy/linux/kit-inputs/omegadesign.zip'
+          dest = temp / f"omegadesign-{meta['version']}.zip"
+          shutil.copyfile(src, dest)
+          (pathlib.Path(str(dest) + '.sha256')).write_text(f"{meta['sha256']}  {dest.name}\n")
+          (temp / 'create.json').write_text(json.dumps(meta) + '\n')
+          PY
+          VERSION_NAME=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/create.json"))["version"])')
           RELEASE_NAME="mac-hive-v$VERSION" \
-            sh install/macos/make-mac-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/mac-hive.zip"
+            sh install/macos/make-mac-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/mac-hive.zip" \
+            "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip"
           UI_DIST_ZIP="$RUNNER_TEMP/mac-hive.zip" RELEASE_NAME="win-hive-v$VERSION" UPDATE_CHANNEL=test \
-            sh install/windows/make-windows-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/win-hive.zip"
+            sh install/windows/make-windows-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/win-hive.zip" \
+            "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip"
+          python3 "$GITHUB_WORKSPACE/release/deploy/linux/stamp_desktop.py" \
+            --create "$RUNNER_TEMP/create.json" \
+            --swipl "${{ steps.deploy.outputs.swipl }}" \
+            --petta "${{ steps.deploy.outputs.petta }}" \
+            --janus "${{ steps.deploy.outputs.janus }}" \
+            --mac "$RUNNER_TEMP/mac-hive.zip" --win "$RUNNER_TEMP/win-hive.zip"
 
       - name: Seal omegahive-linux.sh
         env:
