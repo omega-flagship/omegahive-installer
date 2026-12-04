@@ -1,23 +1,36 @@
 # One desktop release: the Mac zip, the Windows zip, and omegahive-linux.sh.
 #
-# workflow_dispatch only. The Linux install runs before any tag or release exists.
-# If it fails, this workflow stops and publishes nothing.
+# workflow_dispatch only. The Actions button is "Create the omega hive installers".
+# The dialog matches the hive deploy: latest, previous, or one pr-<number>.
+# latest is the newest pr-<n> whose commit is on omegahive-deploy main, ordered by
+# that commit's date. previous is the tag immediately before it. This repository
+# has no staging deploy log, so previous is not the tag that was live on the server.
+# A named pr-<number> overrides the choice. The Linux install runs before any tag
+# or release exists. If it fails, this workflow stops and publishes nothing.
 #
-# The hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
-# Linux, Mac, and Windows all ship the UI built from that commit. The checkout
-# uses a read token when one is already available to this repository. This file
-# does not create that token. The hive's public submodules are fetched afterwards,
-# without that token: a fine-grained token that lists only omegahive is refused
-# for every other repository, public ones included. The zips use the test update channel.
-name: desktop-release
+# The UI in all three files is /app/dist copied from the image in that tag's
+# pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
+# token when one is already available to this repository. This file does not
+# create that token. The token must read omegahive, omegahive-deploy, and
+# omegahive-ui, and it must be able to pull ghcr.io/omega-flagship/omegahive-ui.
+# The hive's public submodules are fetched afterwards, without that token.
+# The zips use the test update channel.
+name: Create the omega hive installers
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Numeric version, such as 0.44'
-        required: true
+        description: >-
+          latest: the newest pr-<n> merged into omegahive-deploy main.
+          previous: the merged pr-<n> immediately before that one.
+        type: choice
+        options: [latest, previous]
+        default: latest
+      specific:
+        description: 'Empty, or one version by name, pr-<number>. Overrides version.'
         type: string
+        default: ''
 
 permissions:
   contents: write
@@ -39,43 +52,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
-      - name: Newest deploy pin
+      - name: Chosen deploy pin
         id: deploy
         env:
           VERSION: ${{ inputs.version }}
+          SPECIFIC: ${{ inputs.specific }}
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "OMEGAHIVE_READ_TOKEN is not set."
-            exit 1
-          fi
-          python3 - <<'PY'
-          import os, re, sys
-          version = os.environ['VERSION']
-          if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+', version):
-              sys.exit('version must look like 0.44')
-          PY
-          tag=$(gh api repos/omega-flagship/omegahive-deploy/git/matching-refs/tags/pr- --jq '.[].ref' \
-            | sed 's#refs/tags/##' | awk -F- '($2+0)>max {max=$2+0; name=$0} END {print name}')
-          test -n "$tag"
-          gh api "repos/omega-flagship/omegahive-deploy/contents/pins.json?ref=$tag" --jq .content | base64 -d > /tmp/pins.json
-          python3 - "$tag" <<'PY'
-          import json, os, pathlib, re, sys
-          tag = sys.argv[1]
-          pins = json.load(open('/tmp/pins.json'))
-          pins['tag'] = tag
-          json.dump(pins, open('/tmp/pins.json', 'w'))
-          commit = pins['repos']['omegahive']['commit']
-          if not re.fullmatch(r'[a-f0-9]{40}', commit):
-              sys.exit('the deploy pin has no hive commit')
-          pathlib.Path(os.environ['GITHUB_OUTPUT']).write_text(
-              f"version={os.environ['VERSION']}\ntag={tag}\ncommit={commit}\n")
-          print(tag, commit)
-          PY
+        working-directory: release/deploy/linux
+        run: python3 resolve_deploy_tag.py
 
       - uses: actions/checkout@v4
         with:
@@ -89,16 +74,18 @@ jobs:
         working-directory: hive-src
         run: git submodule update --init --recursive
 
-      - name: Hive UI, shared by Linux, Mac, and Windows
-        working-directory: hive-src/hive/ui
+      - name: Pinned omegahive-ui dist
+        env:
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          python3 release/deploy/linux/fetch_pinned_ui.py \
+            --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"
 
       - name: Pack the Linux kit archives for this deploy
         run: |
           python3 release/deploy/linux/pack_kit_archives.py \
-            --hive hive-src --deploy-pins /tmp/pins.json --ui-dist hive-src/hive/ui/dist
+            --hive hive-src --deploy-pins /tmp/pins.json \
+            --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -113,10 +100,10 @@ jobs:
       - name: Mac and Windows zips
         working-directory: hive-src
         env:
-          UI_DIST_DIR: ${{ github.workspace }}/hive-src/hive/ui/dist
+          UI_DIST_DIR: ${{ runner.temp }}/ui-dist
           UPDATE_CHANNEL: test
           UPDATE_PUBKEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          VERSION: ${{ steps.deploy.outputs.version }}
+          VERSION: ${{ steps.deploy.outputs.number }}
         run: |
           # This public key is the desktop-build test stamp. Nobody signs updates with it,
           # so these builds do not receive a signed update.
@@ -191,7 +178,6 @@ jobs:
       - name: Publish the three files together
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.deploy.outputs.version }}
           DEPLOY_TAG: ${{ steps.deploy.outputs.tag }}
         run: |
           python3 - <<'PY'
@@ -202,12 +188,13 @@ jobs:
           PY
           cp release/deploy/linux/kit-output/omegahive-linux.sh "$RUNNER_TEMP/omegahive-linux.sh"
           cp release/deploy/linux/kit-output/omegahive-linux.sh.sha256 "$RUNNER_TEMP/omegahive-linux.sh.sha256"
-          gh release create "desktop-v$VERSION" \
+          UI_IMAGE=$(python3 -c "import json,os; print(json.load(open(os.environ['RUNNER_TEMP']+'/ui-source.json'))['image'])")
+          gh release create "desktop-$DEPLOY_TAG" \
             "$RUNNER_TEMP/mac-hive.zip" \
             "$RUNNER_TEMP/win-hive.zip" \
             "$RUNNER_TEMP/omegahive-linux.sh" \
             "$RUNNER_TEMP/omegahive-linux.sh.sha256" \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Omega Hive $VERSION" \
-            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. One UI build is in all three. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind."
+            --title "Omega Hive $DEPLOY_TAG" \
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind."

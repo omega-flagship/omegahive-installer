@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Write the kit archives next to the manifest. They are pipeline artifacts, not git files.
 
-The zip and UI tar are copied from ci/linux-x86/inputs. source.tar.gz is packed from the
-omegahive checkout named by --hive, at the commit in kit-inputs.json. The bytes must match
-the pins in that manifest.
+Without --deploy-pins, the zip and UI tar are copied from ci/linux-x86/inputs and
+source.tar.gz is packed from the omegahive checkout named by --hive. With --deploy-pins,
+source.tar.gz is packed from that pin's hive commit and the UI tar is packed from
+--ui-dist, which must be the pinned omegahive-ui image's /app/dist.
 """
 import gzip
 import hashlib
@@ -15,6 +16,8 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+
+from deploy_choice import UI_IMAGE
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -95,9 +98,18 @@ def file_tree(files):
     return kit.git_tree(entries)
 
 
-def pack_ui(dist, commit, hive):
+def pack_ui(dist, commit, tree, built_with):
+    if (not isinstance(commit, str) or len(commit) != 40 or any(c not in '0123456789abcdef' for c in commit)
+            or not isinstance(tree, str) or len(tree) != 40 or any(c not in '0123456789abcdef' for c in tree)):
+        raise SystemExit('the UI source commit and tree must be 40 hex digits')
+    if not isinstance(built_with, str) or not 0 < len(built_with) <= 2048:
+        raise SystemExit('the UI provenance line is missing')
     files = []
     root = Path(dist)
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames + filenames:
+            if (Path(dirpath) / name).is_symlink():
+                raise SystemExit(f'the UI dist contains a symlink: {name}')
     for path in sorted(p for p in root.rglob('*') if p.is_file()):
         rel = path.relative_to(root).as_posix()
         if len('dist/' + rel) > 100:
@@ -133,19 +145,26 @@ def pack_ui(dist, commit, hive):
     if len(gz) > 9:
         gz[9] = 3
     manifest = {
-        'built_with': 'npm ci && npm run build',
+        'built_with': built_with,
         'file_count': len(files),
         'files': {rel: {'bytes': len(body), 'sha256': sha256(body)} for rel, body in files},
         'format': 'omegahive.ui-prebuilt/1',
         'source_commit': commit,
-        'source_tree': subprocess.check_output(
-            ['git', '-C', str(hive), 'rev-parse', f'{commit}:hive/ui'], text=True).strip(),
+        'source_tree': tree,
     }
     return bytes(gz), (json.dumps(manifest, indent=1, sort_keys=True) + '\n').encode()
 
 
-def retarget(hive, pins_path, ui_dist):
-    """Point the workspace kit at the hive commit named by a deploy pins.json."""
+def retarget(hive, pins_path, ui_dist, ui_source):
+    """Point the workspace kit at the hive commit and the pinned UI image."""
+    if ui_dist is None or ui_source is None:
+        raise SystemExit('--deploy-pins needs --ui-dist and --ui-source')
+    ui = json.loads(Path(ui_source).read_text())
+    for key in ('commit', 'tree', 'built_with', 'image'):
+        if key not in ui:
+            raise SystemExit(f'the UI source file is missing {key}')
+    if UI_IMAGE.fullmatch(ui['image']) is None or ui['image'] not in ui['built_with']:
+        raise SystemExit('the UI provenance does not name the pinned image')
     deploy = json.loads(Path(pins_path).read_text())
     commit = deploy['repos']['omegahive']['commit']
     head = subprocess.check_output(['git', '-C', str(hive), 'rev-parse', 'HEAD'], text=True).strip()
@@ -178,15 +197,14 @@ def retarget(hive, pins_path, ui_dist):
     release['source_tree'] = tree
     by_path = {row['path']: row for row in rows}
     release['module_files'] = [by_path[row['path']] for row in release['module_files']]
-    if ui_dist:
-        archive, manifest = pack_ui(ui_dist, commit, hive)
-        archive_pin = write_file('ui-dist-r2.tar.gz', archive)
-        manifest_pin = write_file('ui-dist-r2.manifest.json', manifest)
-        parsed = json.loads(manifest)
-        release['ui_prebuilt']['archive'] = archive_pin
-        release['ui_prebuilt']['manifest'] = manifest_pin
-        release['ui_prebuilt']['source_revision'] = parsed['source_commit']
-        release['ui_prebuilt']['source_tree'] = parsed['source_tree']
+    archive, manifest = pack_ui(ui_dist, ui['commit'], ui['tree'], ui['built_with'])
+    archive_pin = write_file('ui-dist-r2.tar.gz', archive)
+    manifest_pin = write_file('ui-dist-r2.manifest.json', manifest)
+    parsed = json.loads(manifest)
+    release['ui_prebuilt']['archive'] = archive_pin
+    release['ui_prebuilt']['manifest'] = manifest_pin
+    release['ui_prebuilt']['source_revision'] = parsed['source_commit']
+    release['ui_prebuilt']['source_tree'] = parsed['source_tree']
     release_body = (json.dumps(release, indent=1, sort_keys=True) + '\n').encode()
     release_pin = write_file('release-manifest.json', release_body)
     copies = {
@@ -204,9 +222,8 @@ def retarget(hive, pins_path, ui_dist):
     by_name['source.tar.gz'] = source_pin
     by_name['release-manifest.json'] = release_pin
     by_name['install.py'] = copies['install.py']
-    if ui_dist:
-        by_name['ui-dist-r2.tar.gz'] = release['ui_prebuilt']['archive']
-        by_name['ui-dist-r2.manifest.json'] = release['ui_prebuilt']['manifest']
+    by_name['ui-dist-r2.tar.gz'] = release['ui_prebuilt']['archive']
+    by_name['ui-dist-r2.manifest.json'] = release['ui_prebuilt']['manifest']
     spec['artifacts'] = [by_name[row['path']] for row in spec['artifacts']]
     spec['release_manifest'] = release_pin
     spec['installer_template'] = copies['installer.sh']
@@ -221,12 +238,13 @@ def main():
     hive = argument('--hive')
     deploy_pins = argument('--deploy-pins')
     ui_dist = argument('--ui-dist')
+    ui_source = argument('--ui-source')
     if hive is not None:
         hive = Path(hive)
     if deploy_pins is not None:
         if hive is None:
             raise SystemExit('--deploy-pins needs --hive')
-        retarget(hive, deploy_pins, ui_dist)
+        retarget(hive, deploy_pins, ui_dist, ui_source)
         print('retargeted')
         return
     spec = json.loads((HERE / 'kit-inputs.json').read_text())
