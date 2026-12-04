@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from deploy_choice import choose_tag, runtime_pin
+from deploy_choice import choose_tag, ordered_tags, runtime_pin, tags_on_main
 
 QUERY = '''
 query($owner: String!, $name: String!, $endCursor: String) {
@@ -50,13 +50,23 @@ def main():
         '-f', 'owner=omega-flagship', '-f', 'name=omegahive-deploy',
         '-f', 'query=' + QUERY, '-q', JQ,
     ).splitlines()
-    tag = choose_tag(lines, os.environ.get('VERSION', 'latest'), os.environ.get('SPECIFIC', ''))
-    compared = gh(
-        f'repos/omega-flagship/omegahive-deploy/compare/refs/heads/main...refs/tags/{tag}',
-        '-q', '.status',
-    ).strip()
-    if compared not in ('identical', 'behind'):
-        raise SystemExit(f'{tag} is not on omegahive-deploy main ({compared})')
+    version = os.environ.get('VERSION', 'latest')
+    specific = os.environ.get('SPECIFIC', '')
+    def on_main(name):
+        status = gh(
+            f'repos/omega-flagship/omegahive-deploy/compare/refs/heads/main...refs/tags/{name}',
+            '-q', '.status',
+        ).strip()
+        return status
+    if (specific or '').strip():
+        tag = choose_tag(lines, version, specific)
+        compared = on_main(tag)
+        if compared not in ('identical', 'behind'):
+            raise SystemExit(f'{tag} is not on omegahive-deploy main ({compared})')
+    else:
+        needed = 2 if version == 'previous' else 1
+        merged = tags_on_main(ordered_tags(lines), on_main, needed)
+        tag = choose_tag([f'2000-01-01T00:00:00Z\t{name}' for name in merged], version, '')
     encoded = gh(
         f'repos/omega-flagship/omegahive-deploy/contents/pins.json?ref={tag}',
         '--jq', '.content',

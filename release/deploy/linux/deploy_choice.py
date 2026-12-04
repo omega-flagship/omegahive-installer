@@ -31,6 +31,17 @@ def ordered_tags(lines):
     return names
 
 
+def tags_on_main(names, status_of, needed):
+    """Keep names whose compare status is on main, newest first, and stop at needed."""
+    kept = []
+    for name in names:
+        if status_of(name) in ('identical', 'behind'):
+            kept.append(name)
+            if len(kept) == needed:
+                break
+    return kept
+
+
 def choose_tag(lines, version, specific):
     specific = (specific or '').strip()
     names = ordered_tags(lines)

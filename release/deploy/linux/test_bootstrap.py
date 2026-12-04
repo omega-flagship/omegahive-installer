@@ -177,9 +177,24 @@ class BootstrapTests(unittest.TestCase):
         api.request = respond
         bootstrap.inspect_apps(api, {'app_pins': {program: {'digest': digest} for program in bootstrap.APPS}})
         posts = [(path, payload) for method, path, payload in calls if method == 'POST']
-        self.assertEqual(len(posts), 2)
+        self.assertEqual(len(posts), len(bootstrap.APPS))
         self.assertTrue(all(path.endswith('/install') and payload == {'release_digest': digest, 'placement': 'person', 'use_in': []} for path, payload in posts))
         self.assertFalse(any('consent' in path or 'activations' in path or 'grants' in path for _method, path, _payload in calls))
+
+    def test_swarm_create_install_names_the_foundation_binding(self):
+        calls = []
+        api = SimpleNamespace(principal=PERSON)
+        digest = 'sha256:' + 'b' * 64
+        def respond(method, path, payload=None):
+            calls.append((method, path, payload))
+            if not path.endswith('/install'):
+                return {'id': 'omegadesign', 'digest': digest, 'error': None, 'ui': True}
+            return {'program': 'omegadesign', 'placement': 'swarm', 'installed': True, 'release_digest': digest,
+                    'review': {'release_digest': digest, 'revoked': False, 'by': PERSON}}
+        api.request = respond
+        bootstrap.inspect_apps(api, {'app_pins': {'omegadesign': {'digest': digest}}})
+        posts = [payload for method, _path, payload in calls if method == 'POST']
+        self.assertEqual(posts, [{'release_digest': digest, 'placement': 'swarm', 'use_in': ['foundation_create_code']}])
 
 
 

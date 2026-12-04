@@ -25,7 +25,7 @@ import uuid
 
 SEED_PIN = (1627, "917fc8c77357ef076712e867e0f1026e8910fc0683b017f824111b2b5c62f0ee")
 CONTROL_PIN = (24048, 'a3bf9aae0c66a0f4c9811a69299f5fdd9116aff512a5779808b4a83f62a19ce1')
-APPS = ("omegaassist", "omegadesign")
+APPS = ("omegadesign",)
 MAX_BODY = 256 * 1024
 STOP = False
 
@@ -202,7 +202,7 @@ class OwnerAPI:
 
     def request(self, method, path, payload=None, *, cleanup=False):
         require(type(path) is str and (path in {"/api/auth/local/exchange", "/api/auth/me", "/api/auth/logout", "/api/roles", "/api/agents"}
-            or re.fullmatch(r"/api/programs/(?:omegaassist|omegadesign)(?:/install)?", path)
+            or re.fullmatch(r"/api/programs/omegadesign(?:/install)?", path)
             or re.fullmatch(r"/api/agents/a_[A-Za-z0-9_-]{1,96}(?:/sleep)?", path)))
         require(method in {"GET", "POST"} and (not cleanup or (method, path) == ("POST", "/api/auth/logout")))
         end = time.monotonic() + 5 if cleanup else min(self.deadline, time.monotonic() + 5)
@@ -293,9 +293,10 @@ def inspect_apps(api, config):
         status = api.request("GET", "/api/programs/" + program + "/install")
         require(type(status) is dict and status.get("program") == program and status.get("release_digest") == pin["digest"]
                 and status.get("placement") in {"person", "swarm"})
-        # Normal named-admin install review only; no person-swarm consent, Ask grant or activation is copied.
+        # A swarm install names the foundation binding. An empty use_in is refused for that placement.
+        use_in = ["foundation_create_code"] if status["placement"] == "swarm" else []
         result = api.request("POST", "/api/programs/" + program + "/install",
-            {"release_digest": pin["digest"], "placement": status["placement"], "use_in": []})
+            {"release_digest": pin["digest"], "placement": status["placement"], "use_in": use_in})
         require(type(result) is dict and result.get("installed") is True and result.get("release_digest") == pin["digest"])
         final = api.request("GET", "/api/programs/" + program + "/install")
         require(type(final) is dict)

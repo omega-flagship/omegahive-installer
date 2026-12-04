@@ -28,6 +28,12 @@ class ChooseTag(unittest.TestCase):
         with self.assertRaises(SystemExit):
             deploy_choice.choose_tag(['2026-12-03T00:00:00Z\tpr-104'], 'latest', 'pr-9')
 
+    def test_tags_on_main_skip_a_newer_tag_that_is_not_merged(self):
+        names = ['pr-105', 'pr-104', 'pr-103']
+        status = {'pr-105': 'diverged', 'pr-104': 'behind', 'pr-103': 'identical'}
+        self.assertEqual(deploy_choice.tags_on_main(names, status.get, 1), ['pr-104'])
+        self.assertEqual(deploy_choice.tags_on_main(names, status.get, 2), ['pr-104', 'pr-103'])
+
     def test_a_tag_that_is_not_pr_number_is_ignored(self):
         lines = ['2026-12-04T00:00:00Z\tpr-preview', '2026-12-03T00:00:00Z\tpr-104']
         self.assertEqual(deploy_choice.choose_tag(lines, 'latest', ''), 'pr-104')
