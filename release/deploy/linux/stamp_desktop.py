@@ -2,7 +2,10 @@
 """Write the tag's runtime and Create pin into the Mac and Windows zips.
 
 The hive scripts are archived from the pinned commit, so this edits the built
-zips: pins.sh, and the two hive.env lines every install must set.
+zips: pins.sh, and the two hive.env lines every install must set. A new PeTTa
+commit is written with the sha256 of its codeload tarball. A SWI-Prolog or
+janus-swi pin other than the hive's stops the build: the prebuilt bundle, the
+wheel, and SWIPL_COMMIT belong to the hive commit.
 """
 import hashlib
 import io
@@ -10,6 +13,7 @@ import json
 import re
 import sys
 import tarfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -39,10 +43,34 @@ def assign(text, name, value):
     return pattern.sub(f'{name}={value}', text, count=1)
 
 
-def patch_pins(text, create, swipl, petta, janus):
-    text = assign(text, 'SWIPL_TAG', 'V' + swipl)
-    text = assign(text, 'PETTA_COMMIT', petta)
-    text = assign(text, 'JANUS_SWI_VERSION', janus)
+def current(text, name):
+    match = re.search('^' + name + '=(.*)$', text, re.M)
+    if match is None:
+        raise SystemExit(f'pins.sh has no {name}')
+    return match.group(1).strip('"\'')
+
+
+def petta_sha256(commit):
+    """sha256 of GitHub's codeload tarball of PeTTa at commit, the bytes Install OmegaHive.command fetches."""
+    if re.fullmatch(r'[0-9a-f]{40}', commit) is None:
+        raise SystemExit(f'the PeTTa pin {commit!r} is not a commit')
+    url = f'https://codeload.github.com/trueagi-io/PeTTa/tar.gz/{commit}'
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return hashlib.sha256(response.read()).hexdigest()
+
+
+def patch_pins(text, create, swipl, petta, janus, petta_digest=petta_sha256):
+    # The SWI-Prolog commit, the prebuilt bundle's file name, and the janus wheel's file name are fixed by the hive
+    # commit, so a runtime pin that differs needs a hive commit that carries it, not a rewrite here.
+    if current(text, 'SWIPL_TAG') != 'V' + swipl:
+        raise SystemExit(f"the deploy pin asks for SWI-Prolog {swipl}, but the pinned hive's installer is for "
+                         f"{current(text, 'SWIPL_TAG')[1:]}; pin a hive commit with that SWI-Prolog")
+    if current(text, 'JANUS_SWI_VERSION') != janus:
+        raise SystemExit(f"the deploy pin asks for janus-swi {janus}, but the pinned hive's installer is for "
+                         f"{current(text, 'JANUS_SWI_VERSION')}; pin a hive commit with that janus-swi")
+    if current(text, 'PETTA_COMMIT') != petta:
+        text = assign(text, 'PETTA_COMMIT', petta)
+        text = assign(text, 'PETTA_SHA256', petta_digest(petta))
     text = assign(text, 'OMEGADESIGN_VERSION', create['version'])
     text = assign(text, 'OMEGADESIGN_DIGEST', create['digest'])
     text = assign(text, 'OMEGADESIGN_LOCK_SHA256', create['lock_sha256'])
