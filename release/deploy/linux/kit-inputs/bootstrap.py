@@ -293,10 +293,10 @@ def inspect_apps(api, config):
         status = api.request("GET", "/api/programs/" + program + "/install")
         require(type(status) is dict and status.get("program") == program and status.get("release_digest") == pin["digest"]
                 and status.get("placement") in {"person", "swarm"})
-        # A swarm install names the foundation binding. An empty use_in is refused for that placement.
-        use_in = ["foundation_create_code"] if status["placement"] == "swarm" else []
+        # use_in here is a list of swarm ids. foundation_create_code is a binding name,
+        # and the hive answers 404 for it. HIVE_APP_INSTALLS turns Create on in that swarm.
         result = api.request("POST", "/api/programs/" + program + "/install",
-            {"release_digest": pin["digest"], "placement": status["placement"], "use_in": use_in})
+            {"release_digest": pin["digest"], "placement": status["placement"], "use_in": []})
         require(type(result) is dict and result.get("installed") is True and result.get("release_digest") == pin["digest"])
         final = api.request("GET", "/api/programs/" + program + "/install")
         require(type(final) is dict)

@@ -194,7 +194,7 @@ class BootstrapTests(unittest.TestCase):
         api.request = respond
         bootstrap.inspect_apps(api, {'app_pins': {'omegadesign': {'digest': digest}}})
         posts = [payload for method, _path, payload in calls if method == 'POST']
-        self.assertEqual(posts, [{'release_digest': digest, 'placement': 'swarm', 'use_in': ['foundation_create_code']}])
+        self.assertEqual(posts, [{'release_digest': digest, 'placement': 'swarm', 'use_in': []}])
 
 
 

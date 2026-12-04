@@ -64,8 +64,7 @@ jobs:
       - name: Newest deploy pin
         id: deploy
         env:
-          VERSION: latest
-          SPECIFIC: ''
+          PACK_NEWEST_ON_MAIN: '1'
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
         working-directory: release/deploy/linux
         run: python3 resolve_deploy_tag.py

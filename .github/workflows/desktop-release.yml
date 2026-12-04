@@ -1,11 +1,9 @@
 # One desktop release: the Mac zip, the Windows zip, and omegahive-linux.sh.
 #
 # workflow_dispatch only. The Actions button is "Create the omega hive installers".
-# The dialog matches the hive deploy: latest, previous, or one pr-<number>.
-# latest is the newest pr-<n> whose commit is on omegahive-deploy main, ordered by
-# that commit's date. previous is the tag immediately before it. This repository
-# has no staging deploy log, so previous is not the tag that was live on the server.
-# A named pr-<number> overrides the choice. The Linux install runs before any tag
+# The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
+# main. There is no latest or previous: this repository has no live installer to
+# roll back, and previous was only the prior tag in a list. The Linux install runs before any tag
 # or release exists. If it fails, this workflow stops and publishes nothing.
 #
 # The UI in all three files is /app/dist copied from the image in that tag's
@@ -23,17 +21,10 @@ name: Create the omega hive installers
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: >-
-          latest: the newest pr-<n> merged into omegahive-deploy main.
-          previous: the merged pr-<n> immediately before that one.
-        type: choice
-        options: [latest, previous]
-        default: latest
-      specific:
-        description: 'Empty, or one version by name, pr-<number>. Overrides version.'
+      tag:
+        description: 'One omegahive-deploy tag, pr-<number>, whose commit is on main.'
+        required: true
         type: string
-        default: ''
 
 permissions:
   contents: write
@@ -73,8 +64,7 @@ jobs:
       - name: Chosen deploy pin
         id: deploy
         env:
-          VERSION: ${{ inputs.version }}
-          SPECIFIC: ${{ inputs.specific }}
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
         working-directory: release/deploy/linux
         run: python3 resolve_deploy_tag.py
