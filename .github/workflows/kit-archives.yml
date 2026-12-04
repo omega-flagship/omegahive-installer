@@ -33,7 +33,7 @@ jobs:
           python-version: '3.12'
       - name: Kit contract tests
         working-directory: release/deploy/linux
-        run: python3 -B -m unittest test_build_kit.py test_deploy_choice.py -q
+        run: python3 -B -m unittest test_build_kit.py test_deploy_choice.py test_desktop_inputs.py -q
 
   archives:
     runs-on: ubuntu-22.04
