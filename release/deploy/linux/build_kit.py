@@ -19,8 +19,8 @@ from urllib.parse import urlsplit
 import zipfile
 
 FINAL_RELEASE_BOUND = True
-INPUTS_BYTES = 2339
-INPUTS_SHA256 = '149483cd5d14d2a29f61fd20d05496ee237cbcd8c3fb7d650904e53d25385fba'
+INPUTS_BYTES = 2201
+INPUTS_SHA256 = 'a41ac955b97b98adbb3a9ba29658a6a65d83fe8d76da1da912fd19d4ac966918'
 # The reviewed subject. The October branch name is not a second pin: the manifest's branch must equal this one.
 BOUND_BRANCH = 'main'
 # Test files at the bound hive commit name the macOS home prefix on purpose. Every other public file still refuses it.
@@ -489,8 +489,8 @@ def references(release):
                     and type(item.get('bytes')) is int and 0 < item['bytes'] <= 512 * 1024**2
                     and type(item.get('sha256')) is str and re.fullmatch('[a-f0-9]{64}', item['sha256']),
                     'public_runtime_pin_required')
-    require(type(release.get('apps')) is list and len(release['apps']) == 2
-            and {item['id'] for item in release['apps']} == {'omegaassist', 'omegadesign'}, 'both_apps_required')
+    require(type(release.get('apps')) is list and len(release['apps']) == 1
+            and {item['id'] for item in release['apps']} == {'omegadesign'}, 'create_app_required')
     for item in release['apps']:
         require(type(item.get('digest')) is str and re.fullmatch('sha256:[a-f0-9]{64}', item['digest']),
                 'program_digest_required')

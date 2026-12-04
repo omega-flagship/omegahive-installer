@@ -1,8 +1,11 @@
 # The kit's tar.gz and zip files are artifacts of this workflow, not files in git.
 # The hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
-# source.tar.gz is packed from that commit. The UI archive is built from the same
-# checkout, so it matches the Mac and Windows zips. This file does not create the
-# read token. The token must be able to read omegahive and omegahive-deploy.
+# source.tar.gz is packed from that commit. The UI archive is /app/dist copied from
+# that tag's pins.json ui.image, the same bytes the manual installer run packs.
+# This file does not create either token. OMEGAHIVE_READ_TOKEN must read
+# omegahive, omegahive-deploy, and omegahive-ui. OMEGAHIVE_PACKAGES_TOKEN is
+# the only credential sent to ghcr.io to pull the UI image.
+# Create is packed from the public omegadesign-app commit in the same pins.
 name: kit-archives
 
 on:
@@ -30,7 +33,7 @@ jobs:
           python-version: '3.12'
       - name: Kit contract tests
         working-directory: release/deploy/linux
-        run: python3 -B -m unittest test_build_kit.py -q
+        run: python3 -B -m unittest test_build_kit.py test_deploy_choice.py -q
 
   archives:
     runs-on: ubuntu-22.04
@@ -47,33 +50,24 @@ jobs:
       - name: Read token for the private repositories
         env:
           TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          PACKAGES: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
             echo "OMEGAHIVE_READ_TOKEN is not set. source.tar.gz cannot be packed."
+            exit 1
+          fi
+          if [ -z "$PACKAGES" ]; then
+            echo "OMEGAHIVE_PACKAGES_TOKEN is not set. The UI image cannot be pulled."
             exit 1
           fi
 
       - name: Newest deploy pin
         id: deploy
         env:
+          PACK_NEWEST_ON_MAIN: '1'
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
-        run: |
-          tag=$(gh api repos/omega-flagship/omegahive-deploy/git/matching-refs/tags/pr- --jq '.[].ref' \
-            | sed 's#refs/tags/##' | awk -F- '($2+0)>max {max=$2+0; name=$0} END {print name}')
-          test -n "$tag"
-          gh api "repos/omega-flagship/omegahive-deploy/contents/pins.json?ref=$tag" --jq .content | base64 -d > /tmp/pins.json
-          python3 - "$tag" <<'PY'
-          import json, os, pathlib, re, sys
-          tag = sys.argv[1]
-          pins = json.load(open('/tmp/pins.json'))
-          pins['tag'] = tag
-          json.dump(pins, open('/tmp/pins.json', 'w'))
-          commit = pins['repos']['omegahive']['commit']
-          if not re.fullmatch(r'[a-f0-9]{40}', commit):
-              sys.exit('the deploy pin has no hive commit')
-          pathlib.Path(os.environ['GITHUB_OUTPUT']).write_text(f'tag={tag}\ncommit={commit}\n')
-          print(tag, commit)
-          PY
+        working-directory: release/deploy/linux
+        run: python3 resolve_deploy_tag.py
 
       - uses: actions/checkout@v4
         with:
@@ -87,22 +81,29 @@ jobs:
         working-directory: hive-src
         run: git submodule update --init --recursive
 
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version: '22'
+          repository: omega-flagship/omegadesign-app
+          ref: ${{ steps.deploy.outputs.design }}
+          path: design-src
+          persist-credentials: false
 
-      - name: Hive UI, the same build the Mac and Windows zips ship
-        working-directory: hive-src/hive/ui
+      - name: Pinned omegahive-ui dist
+        env:
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          python3 release/deploy/linux/fetch_pinned_ui.py \
+            --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"
 
       - name: Pack the archives for this deploy
         env:
           OMEGAHIVE_DEPLOY_COMMIT: ${{ steps.deploy.outputs.commit }}
         run: |
           python3 release/deploy/linux/pack_kit_archives.py \
-            --hive hive-src --deploy-pins /tmp/pins.json --ui-dist hive-src/hive/ui/dist
+            --hive hive-src --deploy-pins /tmp/pins.json \
+            --design-src design-src \
+            --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
           test -f release/deploy/linux/kit-inputs/source.tar.gz
 
       - uses: actions/upload-artifact@v4
@@ -110,7 +111,6 @@ jobs:
           name: kit-archives
           path: |
             release/deploy/linux/kit-inputs/source.tar.gz
-            release/deploy/linux/kit-inputs/omegaassist.zip
             release/deploy/linux/kit-inputs/omegadesign.zip
             release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
           if-no-files-found: error

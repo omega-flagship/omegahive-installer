@@ -1,14 +1,14 @@
 {
  "artifacts": [
   {
-   "bytes": 81701,
+   "bytes": 81668,
    "path": "install.py",
-   "sha256": "b7fc76044e7a9bbda762263223aecd0e3642b0d7b1a2cfcc561e62716112e083"
+   "sha256": "74682dfd3b2c3f8dc147c2af4f94ab401d52669573f288699cdc541e770b59b7"
   },
   {
-   "bytes": 1496390,
+   "bytes": 1495092,
    "path": "release-manifest.json",
-   "sha256": "d096382ae896b3f292405a73eca81646a92a95fae3d9fdf809464335e5ea8d70"
+   "sha256": "bbb3e7cf7dd7f0d86bcca67e33e6a0bea74f066fdcc9f19a5435dff83845c224"
   },
   {
    "bytes": 61983507,
@@ -26,19 +26,14 @@
    "sha256": "0a070c2d35b227ba1cefd84a8ad6a0d3a937ea8366a4af7c4e261dae6bc4cff1"
   },
   {
-   "bytes": 67497,
-   "path": "omegaassist.zip",
-   "sha256": "71d182fb8d47253e4e77a7e2e98cf12cd893a4a7c3556932a0371845d36f82b1"
-  },
-  {
    "bytes": 423197,
    "path": "omegadesign.zip",
    "sha256": "3867126432bc6add54bf1d0b6bd246d0ccd1c241652b5a521da9513a07ea4e70"
   },
   {
-   "bytes": 24361,
+   "bytes": 24401,
    "path": "bootstrap.py",
-   "sha256": "faf9f60b04417ed886a67a77a991975d8aba049c4f2a0881303404300a200d94"
+   "sha256": "55dc16a5eaead86bb49fd7f4b5fb3f6843817cb50db0e08bb880b6947d0ee9a8"
   },
   {
    "bytes": 1627,

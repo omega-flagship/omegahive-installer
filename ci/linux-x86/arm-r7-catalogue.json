@@ -1,52 +1,6 @@
 {
   "apps": [
     {
-      "bytes": 67497,
-      "digest": "sha256:d1f75a8207aca4b44c4d356f6b1221025dc505810e298d8c43145273815f946a",
-      "files": [
-        {
-          "bytes": 862,
-          "mode": "100644",
-          "path": "plugin.json",
-          "sha256": "5eaaa1e5b8776c7b204cbd9530d306e4c2e4a599edd165ecd66b51bcb4371f95"
-        },
-        {
-          "bytes": 1383,
-          "mode": "100644",
-          "path": "program.py",
-          "sha256": "8b6283376173c54a5469ef285c6635457c71b4df95a33d38962740e203dc848d"
-        },
-        {
-          "bytes": 152215,
-          "mode": "100644",
-          "path": "ui/app.js",
-          "sha256": "09819e2589978c269bc98d5928d2b3ba622dc71e935252e863d863c8169eb023"
-        },
-        {
-          "bytes": 306,
-          "mode": "100644",
-          "path": "ui/bundle.lock.json",
-          "sha256": "29b46e05070d57c8b29d075b59614efef2e28d56663ea7c583f0e13c0ea64ef8"
-        },
-        {
-          "bytes": 395,
-          "mode": "100644",
-          "path": "ui/index.html",
-          "sha256": "9c951a5d8ed769a15fb856c0e0606aaf965abed258e5c471b6369f3b8fe6bdbb"
-        },
-        {
-          "bytes": 66410,
-          "mode": "100644",
-          "path": "ui/style.css",
-          "sha256": "0918808111fe3d8b54c7952a2f9c3c3900dce432fb0fb901a7395177bb22b699"
-        }
-      ],
-      "id": "omegaassist",
-      "path": "omegaassist.zip",
-      "prefix": "program/",
-      "sha256": "71d182fb8d47253e4e77a7e2e98cf12cd893a4a7c3556932a0371845d36f82b1"
-    },
-    {
       "bytes": 423197,
       "digest": "sha256:866514650a9aecc652ad08b5da1f5f483d027608fd047e5df90fbf2f99d7ee00",
       "files": [

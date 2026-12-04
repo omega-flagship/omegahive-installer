@@ -175,8 +175,8 @@ def validate_catalogue(value):
              and type(item["sha256"]) is str and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
              "The prebuilt UI archive or manifest is not checksum-pinned.")
         relative(item["path"])
-    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"]} == {"omegaassist", "omegadesign"}
-         and len(value["apps"]) == 2, "The reviewed Assist and Studio packages are both required.")
+    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"]} == {"omegadesign"}
+         and len(value["apps"]) == 1, "The reviewed Create package is required.")
     for app in value["apps"]:
         need(type(app) is dict and type(app.get("digest")) is str
              and re.fullmatch("sha256:[a-f0-9]{64}", app["digest"])

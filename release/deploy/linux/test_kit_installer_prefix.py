@@ -77,7 +77,7 @@ def release_catalogue(rows):
             'platforms': {'x86_64': copy.deepcopy(platform), 'aarch64': copy.deepcopy(platform)},
             'apps': [{'id': name, 'path': name + '.zip', 'prefix': name + '/1', 'bytes': 1,
                       'sha256': 'c' * 64, 'digest': 'sha256:' + 'd' * 64, 'files': [row('plugin.json', b'{}')]}
-                     for name in ('omegaassist', 'omegadesign')],
+                     for name in ('omegadesign',)],
             'bootstrap': {name: {'path': name + '.json', 'bytes': 1, 'sha256': 'e' * 64} for name in ('helper', 'seed')},
             'module_files': modules, 'default_model': 'openrouter/example/model',
             'embedding_model': 'mock/hash', 'ssh_target': None}

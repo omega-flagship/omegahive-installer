@@ -214,6 +214,10 @@ def main():
         'HIVE_PLUGIN_DIRS': os.pathsep.join(config['plugin_dirs']),
         'HIVE_APP_PINS': json.dumps(config['app_pins'], sort_keys=True, separators=(',', ':')),
         'HIVE_APP_PINS_REQUIRED': '1',
+        # Create (omegadesign) on every install, the same two settings staging writes.
+        # omegahive#463, omegahive#493. No provider key is set here.
+        **({'HIVE_APP_INSTALLS': '{"omegadesign":{"placement":"swarm","use_in":["foundation_create_code"]}}',
+            'HIVE_STUDIO_SESSIONS': 'on'} if 'omegadesign' in config['app_pins'] else {}),
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
         'GIT_TERMINAL_PROMPT': '0', 'GIT_NO_LAZY_FETCH': '1', 'GIT_OPTIONAL_LOCKS': '0',
     }
