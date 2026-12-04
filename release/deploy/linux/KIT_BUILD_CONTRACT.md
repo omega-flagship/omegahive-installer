@@ -6,9 +6,9 @@ supplied code, build the application or UI, or publish a release. Browser access
 private release never becomes a token or cookie for a later command.
 
 This source is bound. `FINAL_RELEASE_BOUND` is true, and `INPUTS_BYTES` with
-`INPUTS_SHA256` pin `kit-inputs.json`. `kit-inputs.example.json` stays unbound
-and cannot build a kit. Exact release, runtime, app, bootstrap and scrub-review
-inputs remain required.
+`INPUTS_SHA256` pin `kit-inputs.json`. Exact release, runtime, app, bootstrap and
+scrub-review inputs remain required. `install.py`, `bootstrap.py`, and `installer.sh`
+under `kit-inputs/` are written by `pack_kit_archives.py` at build time, not kept in git.
 
 ## Fixed local inputs
 
