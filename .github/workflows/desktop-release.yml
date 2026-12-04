@@ -11,8 +11,10 @@
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
 # token when one is already available to this repository. This file does not
-# create that token. The token must read omegahive, omegahive-deploy, and
-# omegahive-ui, and it must be able to pull ghcr.io/omega-flagship/omegahive-ui.
+# create that token. OMEGAHIVE_READ_TOKEN must read omegahive, omegahive-deploy,
+# and omegahive-ui. OMEGAHIVE_PACKAGES_TOKEN is the only credential sent to
+# ghcr.io to pull ghcr.io/omega-flagship/omegahive-ui. This file does not create
+# that token either.
 # Create is the public omegadesign-app commit named by the same pins.
 # The hive's public submodules are fetched afterwards, without that token.
 # The zips use the test update channel.
@@ -54,6 +56,20 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Read and package tokens
+        env:
+          TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          PACKAGES: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "OMEGAHIVE_READ_TOKEN is not set."
+            exit 1
+          fi
+          if [ -z "$PACKAGES" ]; then
+            echo "OMEGAHIVE_PACKAGES_TOKEN is not set. The UI image cannot be pulled."
+            exit 1
+          fi
+
       - name: Chosen deploy pin
         id: deploy
         env:
@@ -85,6 +101,7 @@ jobs:
       - name: Pinned omegahive-ui dist
         env:
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           python3 release/deploy/linux/fetch_pinned_ui.py \
             --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"

@@ -49,6 +49,20 @@ class UiPin(unittest.TestCase):
             deploy_choice.ui_pin({'ui': {'image': 'ghcr.io/omega-flagship/omegahive-ui:pr-104', 'api_version': '1.15'}})
 
 
+class PackageToken(unittest.TestCase):
+    def test_the_pull_uses_a_second_token(self):
+        import fetch_pinned_ui
+        read, packages = fetch_pinned_ui.require_tokens(
+            {'GH_TOKEN': 'read-token', 'GHCR_TOKEN': 'packages-token'})
+        self.assertEqual(read, 'read-token')
+        self.assertEqual(packages, 'packages-token')
+
+    def test_a_missing_packages_token_names_that_secret(self):
+        import fetch_pinned_ui
+        with self.assertRaisesRegex(SystemExit, 'OMEGAHIVE_PACKAGES_TOKEN'):
+            fetch_pinned_ui.require_tokens({'GH_TOKEN': 'read-token'})
+
+
 class RuntimePin(unittest.TestCase):
     def test_accepts_the_staging_shape(self):
         pins = {'runtime': {'python': '3.12', 'swipl': '10.1.14', 'swipl_sha256': 'a' * 64,

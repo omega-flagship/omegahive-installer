@@ -5,7 +5,8 @@ The bytes are the image's files. This does not run npm. The image reference
 must be the pin's digest. After the pull, that digest has to be on the local
 image, and org.omega.api-version has to equal ui.api_version. The UI commit is
 the image label org.opencontainers.image.revision, and its tree comes from
-omegahive-ui.
+omegahive-ui. GH_TOKEN reads that repository. GHCR_TOKEN is the only value
+sent to docker login.
 """
 import json
 import os
@@ -31,6 +32,17 @@ def run(command, **kwargs):
     return result
 
 
+def require_tokens(environ):
+    """The repository read and the package pull are different credentials."""
+    read_token = environ.get('GH_TOKEN', '')
+    packages_token = environ.get('GHCR_TOKEN', '')
+    if not read_token:
+        raise SystemExit('OMEGAHIVE_READ_TOKEN is not set')
+    if not packages_token:
+        raise SystemExit('OMEGAHIVE_PACKAGES_TOKEN is not set')
+    return read_token, packages_token
+
+
 def gh_user(env):
     result = subprocess.run(
         ['gh', 'api', 'user', '--jq', '.login'],
@@ -38,7 +50,7 @@ def gh_user(env):
     login = result.stdout.strip()
     if result.returncode != 0 or not login or '\n' in login:
         raise SystemExit(
-            'the read token cannot name its GitHub user, so it cannot log in to ghcr.io')
+            'OMEGAHIVE_PACKAGES_TOKEN cannot name its GitHub user, so it cannot log in to ghcr.io')
     return login
 
 
@@ -48,20 +60,21 @@ def main():
     out = argument('--out')
     if not pins_path or not dest or not out:
         raise SystemExit('usage: fetch_pinned_ui.py --pins pins.json --dest DIR --out ui-source.json')
-    token = os.environ.get('GH_TOKEN', '')
-    if not token:
-        raise SystemExit('OMEGAHIVE_READ_TOKEN is not set')
+    read_token, packages_token = require_tokens(os.environ)
     pins = json.loads(Path(pins_path).read_text())
     image, api = ui_pin(pins)
     env = os.environ.copy()
-    login = gh_user(env)
+    env['GH_TOKEN'] = read_token
+    registry = os.environ.copy()
+    registry['GH_TOKEN'] = packages_token
+    login = gh_user(registry)
     entered = subprocess.run(
         ['docker', 'login', 'ghcr.io', '-u', login, '--password-stdin'],
-        input=token.encode(), capture_output=True)
+        input=packages_token.encode(), capture_output=True)
     if entered.returncode != 0:
         raise SystemExit(
-            'docker login to ghcr.io failed. The read token needs permission to pull '
-            'ghcr.io/omega-flagship/omegahive-ui. This workflow does not create that permission.')
+            'docker login to ghcr.io failed. OMEGAHIVE_PACKAGES_TOKEN needs permission to pull '
+            'ghcr.io/omega-flagship/omegahive-ui. This workflow does not create that token.')
     run(['docker', 'pull', image])
     inspected = subprocess.run(
         ['docker', 'image', 'inspect', image], text=True, capture_output=True)

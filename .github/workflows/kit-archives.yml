@@ -2,8 +2,9 @@
 # The hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
 # source.tar.gz is packed from that commit. The UI archive is /app/dist copied from
 # that tag's pins.json ui.image, the same bytes the manual installer run packs.
-# This file does not create the read token. The token must read omegahive,
-# omegahive-deploy, and omegahive-ui, and pull ghcr.io/omega-flagship/omegahive-ui.
+# This file does not create either token. OMEGAHIVE_READ_TOKEN must read
+# omegahive, omegahive-deploy, and omegahive-ui. OMEGAHIVE_PACKAGES_TOKEN is
+# the only credential sent to ghcr.io to pull the UI image.
 # Create is packed from the public omegadesign-app commit in the same pins.
 name: kit-archives
 
@@ -49,9 +50,14 @@ jobs:
       - name: Read token for the private repositories
         env:
           TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          PACKAGES: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
             echo "OMEGAHIVE_READ_TOKEN is not set. source.tar.gz cannot be packed."
+            exit 1
+          fi
+          if [ -z "$PACKAGES" ]; then
+            echo "OMEGAHIVE_PACKAGES_TOKEN is not set. The UI image cannot be pulled."
             exit 1
           fi
 
@@ -86,6 +92,7 @@ jobs:
       - name: Pinned omegahive-ui dist
         env:
           GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           python3 release/deploy/linux/fetch_pinned_ui.py \
             --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"
