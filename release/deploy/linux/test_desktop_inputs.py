@@ -1,11 +1,14 @@
 import hashlib
+import io
 import json
+import subprocess
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import desktop_inputs
-import stamp_desktop
 
 PINS = '''SWIPL_TAG=V10.1.14
 SWIPL_COMMIT=69775434c8226897626b226aefcc8266499f1e2e
@@ -18,24 +21,25 @@ OMEGADESIGN_VERSION=0.4.22
 OMEGADESIGN_DIGEST=sha256:aa
 OMEGADESIGN_LOCK_SHA256=bb
 '''
-COMMAND = '''case "$(uname -s)/$(uname -m)" in
-  Darwin/arm64)
-    SWI_BUNDLE=$SCRIPT_DIR/swipl-10.1.14-macos-arm64.tar.gz
-    JANUS_WHEEL=$SCRIPT_DIR/janus_swi-$JANUS_VERSION-cp312-cp312-macosx_11_0_arm64.whl ;;
-  Linux/x86_64)
-    SWI_BUNDLE=$SCRIPT_DIR/swipl-10.1.14-linux-x86_64.tar.gz
-    JANUS_WHEEL=$SCRIPT_DIR/janus_swi-$JANUS_VERSION-cp312-cp312-linux_x86_64.whl ;;
-esac
-CODE_TARBALL=$SCRIPT_DIR/omegacode-309df.tgz
+CREATE = {'version': '0.4.22', 'digest': 'sha256:aa', 'lock_sha256': 'bb'}
+DEPLOY = {'runtime': {'swipl': '10.1.14', 'janus_swi': '1.5.3', 'petta': 'ae66fa8e41dcd5539d614706bd4e5cfb34f9608d'},
+          'repos': {'omega-tools': {'commit': '4e57d67e0d4b133b4f25deb029d60e6219145889'}}}
+SETUP_CORE = '''import pathlib, sys
+args = sys.argv[1:]
+core = pathlib.Path(args[args.index('--bundle') + 1])
+core.write_bytes(b'core')
+print(core)
+iters = pathlib.Path(args[args.index('--iter-bundles') + 1])
+for name in ('iter-c8325de.bundle', 'iter-metta-dc456de.bundle'):
+    (iters / name).write_bytes(name.encode())
+    print(iters / name)
 '''
-CREATE = {'version': '0.4.30', 'digest': 'sha256:cc', 'lock_sha256': 'dd'}
 
 
-def hive(root, pins=PINS, command=COMMAND):
+def hive(root, pins=PINS):
     root = Path(root)
     (root / 'install/macos/locks').mkdir(parents=True)
     (root / 'install/macos/pins.sh').write_text(pins)
-    (root / 'install/macos/Install OmegaHive.command').write_text(command)
     for name in desktop_inputs.RUNTIME_INPUTS:
         (root / name).write_text('#!/bin/bash\n')
     for role in ('tools', 'py', 'deps'):
@@ -46,31 +50,118 @@ def hive(root, pins=PINS, command=COMMAND):
     return root
 
 
-class InstallerNames(unittest.TestCase):
-    def test_names_come_from_the_installer_and_pins(self):
+class DeployPins(unittest.TestCase):
+    def test_a_deploy_pin_that_matches_the_hive_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            names = desktop_inputs.installer_names(hive(tmp))
-        self.assertEqual(names, {
-            'mac_swipl': 'swipl-10.1.14-macos-arm64.tar.gz',
-            'mac_janus': 'janus_swi-1.5.3-cp312-cp312-macosx_11_0_arm64.whl',
-            'linux_swipl': 'swipl-10.1.14-linux-x86_64.tar.gz',
-            'linux_janus': 'janus_swi-1.5.3-cp312-cp312-linux_x86_64.whl',
-            'code': 'omegacode-309df.tgz',
-            'tools': 'omega-tools-4e57d67.tgz',
-            'core': 'omega-core-a6bd778.bundle',
-        })
+            self.assertEqual(desktop_inputs.deploy_mismatches(hive(tmp), DEPLOY, CREATE), [])
 
-    def test_a_bundle_name_for_another_swipl_stops(self):
+    def test_each_difference_is_named(self):
+        deploy = json.loads(json.dumps(DEPLOY))
+        deploy['repos']['omega-tools']['commit'] = '575c5ffee0db8571d26099188ec3f1c9d1cb881f'
+        deploy['runtime']['petta'] = 'f' * 40
         with tempfile.TemporaryDirectory() as tmp:
-            root = hive(tmp, pins=PINS.replace('V10.1.14', 'V10.1.15'))
-            with self.assertRaises(SystemExit):
-                desktop_inputs.installer_names(root)
+            problems = desktop_inputs.deploy_mismatches(hive(tmp), deploy, dict(CREATE, version='0.4.30'))
+        self.assertEqual([p.split(':')[0] for p in problems], ['PeTTa', 'Tools', 'Create'])
+        self.assertIn('575c5ffee0db8571d26099188ec3f1c9d1cb881f', problems[1])
 
-    def test_an_installer_without_code_stops(self):
+
+class Payload(unittest.TestCase):
+    def build(self, tmp):
+        tmp = Path(tmp)
+        root = hive(tmp / 'hive')
+        (root / 'install/make-release.sh').write_text('#!/bin/sh\n')
+        (root / 'scripts').mkdir()
+        (root / 'scripts/setup_core.py').write_text(SETUP_CORE)
+        subprocess.run(['git', 'init', '-q', str(root)], check=True)
+        subprocess.run(['git', '-C', str(root), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q',
+                        '--allow-empty', '-m', 'hive'], check=True)
+        runtime, carried = tmp / 'runtime', tmp / 'carried'
+        runtime.mkdir()
+        carried.mkdir()
+        for name in ('swipl-10.1.14-macos-arm64.tar.gz', 'swipl-10.1.14-linux-x86_64.tar.gz',
+                     'janus_swi-1.5.3-cp312-cp312-macosx_11_0_arm64.whl', 'janus_swi-1.5.3-cp312-cp312-linux_x86_64.whl'):
+            (runtime / name).write_bytes(name.encode())
+            desktop_inputs.write_checksum(runtime / name)
+        for name in ('omegacode-309df.tgz', 'omega-tools-4e57d67.tgz'):
+            (carried / name).write_bytes(name.encode())
+            desktop_inputs.write_checksum(carried / name)
+        create = tmp / 'omegadesign-0.4.22.zip'
+        create.write_bytes(b'create')
+        desktop_inputs.write_checksum(create)
+        return root, runtime, carried, create, tmp / 'out'
+
+    def fetch_petta(self, root, out):
+        path = Path(out) / 'petta-ae66fa8.tar.gz'
+        path.write_bytes(b'petta')
+        return path, 'trueagi-io/PeTTa@ae66fa8e41dcd5539d614706bd4e5cfb34f9608d'
+
+    def test_every_file_lands_with_its_checksum_and_origin(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = hive(tmp, command=COMMAND.replace('CODE_TARBALL', 'OTHER'))
+            args = self.build(tmp)
+            files = desktop_inputs.payload(*args, fetch_petta=self.fetch_petta)
+            out = args[-1]
+            listed = (out / 'payload.list').read_text().split()
+            self.assertEqual([Path(p).name for p in listed], [p.name for p in files])
+            self.assertEqual(sorted(p.name for p in files), sorted([
+                'omega-core-a6bd778.bundle', 'iter-c8325de.bundle', 'iter-metta-dc456de.bundle', 'petta-ae66fa8.tar.gz',
+                'omegadesign-0.4.22.zip', 'omegacode-309df.tgz', 'omega-tools-4e57d67.tgz',
+                'swipl-10.1.14-macos-arm64.tar.gz', 'swipl-10.1.14-linux-x86_64.tar.gz',
+                'janus_swi-1.5.3-cp312-cp312-macosx_11_0_arm64.whl', 'janus_swi-1.5.3-cp312-cp312-linux_x86_64.whl']))
+            for path in files:
+                self.assertEqual(desktop_inputs.check_file(path), path)
+                self.assertTrue(Path(str(path) + '.origin').read_text().strip())
+            self.assertIn('trueagi-io/PeTTa@', (out / 'petta-ae66fa8.tar.gz.origin').read_text())
+
+    def test_a_changed_runtime_file_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, runtime, carried, create, out = self.build(tmp)
+            (runtime / 'swipl-10.1.14-linux-x86_64.tar.gz').write_bytes(b'other')
             with self.assertRaises(SystemExit):
-                desktop_inputs.installer_names(root)
+                desktop_inputs.payload(root, runtime, carried, create, out, fetch_petta=self.fetch_petta)
+
+    def test_a_hive_without_the_one_engine_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, runtime, carried, create, out = self.build(tmp)
+            (root / 'install/make-release.sh').unlink()
+            with self.assertRaisesRegex(SystemExit, 'one install engine'):
+                desktop_inputs.payload(root, runtime, carried, create, out, fetch_petta=self.fetch_petta)
+
+
+class SamePayload(unittest.TestCase):
+    FILES = {'omegahive/a.txt': b'a', 'omegahive/install/b.sh': b'b'}
+
+    def build(self, tmp, mac_files=FILES, linux_tail=None):
+        tmp = Path(tmp)
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode='w:gz') as archive:
+            for name, body in self.FILES.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(body)
+                archive.addfile(info, io.BytesIO(body))
+        tarball = raw.getvalue()
+        with zipfile.ZipFile(tmp / 'mac.zip', 'w') as archive:
+            archive.writestr('Omega Hive v1/Install Omega.command', '#!/bin/sh\n')
+            for name, body in mac_files.items():
+                archive.writestr('Omega Hive v1/' + name, body)
+        with zipfile.ZipFile(tmp / 'win.zip', 'w') as archive:
+            archive.writestr('Omega Hive v1/omegahive/omegahive.tar.gz', tarball)
+        (tmp / 'linux.sh').write_bytes(b'#!/bin/sh\nexit 0\n__OMEGAHIVE_PAYLOAD_BELOW__\n' + (linux_tail or tarball))
+        return tmp / 'mac.zip', tmp / 'win.zip', tmp / 'linux.sh'
+
+    def test_one_payload_in_three_files_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(desktop_inputs.same_payload(*self.build(tmp)), 2)
+
+    def test_another_linux_tarball_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(SystemExit, 'different payload tarballs'):
+                desktop_inputs.same_payload(*self.build(tmp, linux_tail=b'other'))
+
+    def test_a_changed_mac_file_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = dict(self.FILES, **{'omegahive/a.txt': b'changed'})
+            with self.assertRaisesRegex(SystemExit, 'omegahive/a.txt'):
+                desktop_inputs.same_payload(*self.build(tmp, mac_files=changed))
 
 
 class RuntimeKey(unittest.TestCase):
@@ -132,34 +223,6 @@ class Carried(unittest.TestCase):
         self.assertEqual([row['name'] for row in spec['files']], ['omegacode-309df.tgz', 'omega-tools-4e57d67.tgz'])
         for row in spec['files'] + [spec['source']]:
             self.assertRegex(row['sha256'], r'\A[0-9a-f]{64}\Z')
-
-
-class StampPins(unittest.TestCase):
-    def never(self, commit):
-        raise AssertionError('no download for an unchanged PeTTa pin')
-
-    def test_the_same_runtime_changes_only_create(self):
-        text = stamp_desktop.patch_pins(PINS, CREATE, '10.1.14', 'ae66fa8e41dcd5539d614706bd4e5cfb34f9608d', '1.5.3',
-                                        self.never)
-        self.assertIn('OMEGADESIGN_VERSION=0.4.30\n', text)
-        self.assertIn('SWIPL_COMMIT=69775434c8226897626b226aefcc8266499f1e2e\n', text)
-        self.assertIn('PETTA_SHA256=de1e2474b902895f5373fc833ed45341f16e0d283ae957ccb323df42200ce397\n', text)
-
-    def test_a_new_petta_writes_its_sha256(self):
-        commit = 'f' * 40
-        text = stamp_desktop.patch_pins(PINS, CREATE, '10.1.14', commit, '1.5.3', lambda c: 'e' * 64)
-        self.assertIn(f'PETTA_COMMIT={commit}\n', text)
-        self.assertIn('PETTA_SHA256=' + 'e' * 64 + '\n', text)
-
-    def test_another_swipl_stops(self):
-        with self.assertRaises(SystemExit):
-            stamp_desktop.patch_pins(PINS, CREATE, '10.1.15', 'ae66fa8e41dcd5539d614706bd4e5cfb34f9608d', '1.5.3',
-                                     self.never)
-
-    def test_another_janus_stops(self):
-        with self.assertRaises(SystemExit):
-            stamp_desktop.patch_pins(PINS, CREATE, '10.1.14', 'ae66fa8e41dcd5539d614706bd4e5cfb34f9608d', '1.5.4',
-                                     self.never)
 
 
 if __name__ == '__main__':

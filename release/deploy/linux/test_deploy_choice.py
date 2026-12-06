@@ -97,32 +97,6 @@ class PackCreate(unittest.TestCase):
         self.assertEqual(len(meta['lock_sha256']), 64)
 
 
-class StampPins(unittest.TestCase):
-    def test_rewrites_the_runtime_and_create_lines(self):
-        import stamp_desktop
-        text = '\n'.join([
-            'SWIPL_TAG=V10.1.14', 'PETTA_COMMIT=' + 'a' * 40, 'PETTA_SHA256=' + '0' * 64,
-            'JANUS_SWI_VERSION=1.5.3', 'OMEGADESIGN_VERSION=0.0.1', 'OMEGADESIGN_DIGEST=sha256:' + 'b' * 64,
-            'OMEGADESIGN_LOCK_SHA256=' + 'c' * 64, ''])
-        create = {'version': '0.4.22', 'digest': 'sha256:' + 'd' * 64, 'lock_sha256': 'e' * 64}
-        out = stamp_desktop.patch_pins(text, create, '10.1.14', 'f' * 40, '1.5.3', lambda commit: '9' * 64)
-        self.assertIn('SWIPL_TAG=V10.1.14', out)
-        self.assertIn('PETTA_COMMIT=' + 'f' * 40, out)
-        self.assertIn('PETTA_SHA256=' + '9' * 64, out)
-        self.assertIn('JANUS_SWI_VERSION=1.5.3', out)
-        self.assertIn('OMEGADESIGN_VERSION=0.4.22', out)
-
-    def test_adds_the_create_settings_after_the_port(self):
-        import stamp_desktop
-        text = 'printf \'HIVE_PORT=%s\\n\' "$P" > "$OH/hive.env"\nfi\n'
-        # The real command indents the printf. Build that shape.
-        text = '  printf \'HIVE_PORT=%s\\n\' "$P" > "$OH/hive.env"\nfi\n'
-        out = stamp_desktop.patch_command(text)
-        self.assertIn('HIVE_APP_INSTALLS=', out)
-        self.assertIn('HIVE_STUDIO_SESSIONS=on', out)
-        self.assertEqual(out.count('HIVE_APP_INSTALLS='), 2)
-
-
 class PackUi(unittest.TestCase):
     def test_records_the_image_commit_not_the_hive_tree(self):
         root = Path(tempfile.mkdtemp())
