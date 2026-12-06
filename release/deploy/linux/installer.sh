@@ -35,7 +35,9 @@ def refuse():
 
 def installer_environment(ambient):
     value = {'HOME': ambient.get('HOME', ''), 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
-    for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY'):
+    # HIVE_INSTALL_CORE is set by this script so install.py's ensure_core runs; the exec below
+    # replaces the process, so the flag must be kept explicitly.
+    for name in ('DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'HIVE_INSTALL_CORE'):
         if name in ambient:
             value[name] = ambient[name]
     return value

@@ -348,13 +348,20 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
             raise SystemExit('the kit has no omegadesign app to retarget')
     if [app['id'] for app in release['apps']] != ['omegadesign']:
         raise SystemExit('the kit must carry Create and no other app')
-    release_body = (json.dumps(release, indent=1, sort_keys=True) + '\n').encode()
-    release_pin = write_file('release-manifest.json', release_body)
+    # Copy the helpers before serializing the release: the release names the helper by
+    # bytes and sha256, and build_kit refuses a pin that disagrees with the outer artifact.
     copies = {
         'install.py': write_file('install.py', (HERE / 'install.py').read_bytes()),
         'installer.sh': write_file('installer.sh', (HERE / 'installer.sh').read_bytes()),
         'bootstrap.py': write_file('bootstrap.py', (HERE / 'bootstrap.py').read_bytes()),
     }
+    release['bootstrap']['helper'] = {
+        'path': copies['bootstrap.py']['path'],
+        'bytes': copies['bootstrap.py']['bytes'],
+        'sha256': copies['bootstrap.py']['sha256'],
+    }
+    release_body = (json.dumps(release, indent=1, sort_keys=True) + '\n').encode()
+    release_pin = write_file('release-manifest.json', release_body)
     spec = json.loads((HERE / 'kit-inputs.json').read_text())
     spec['github']['commit'] = commit
     spec['github']['tree'] = tree
@@ -365,6 +372,7 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
     by_name['source.tar.gz'] = source_pin
     by_name['release-manifest.json'] = release_pin
     by_name['install.py'] = copies['install.py']
+    by_name['bootstrap.py'] = copies['bootstrap.py']
     by_name['ui-dist-r2.tar.gz'] = release['ui_prebuilt']['archive']
     by_name['ui-dist-r2.manifest.json'] = release['ui_prebuilt']['manifest']
     if design_src is not None:

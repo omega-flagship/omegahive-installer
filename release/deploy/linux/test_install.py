@@ -120,9 +120,12 @@ class InstallerTests(unittest.TestCase):
         exec(compile(ast.Module(body=[helper], type_ignores=[]), '<bootstrap environment mapper>', 'exec'), namespace)
         actual = namespace['installer_environment']({'HOME': '/home/user', 'DISPLAY': ':1',
             'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority',
+            'HIVE_INSTALL_CORE': '1',
             'OPENROUTER_API_KEY': 'secret-not-exported', 'LD_PRELOAD': '/unsafe', 'DBUS_SESSION_BUS_ADDRESS': 'unsafe'})
         self.assertEqual(actual, {'HOME': '/home/user', 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
-            'DISPLAY': ':1', 'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority'})
+            'DISPLAY': ':1', 'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority',
+            'HIVE_INSTALL_CORE': '1'})
+        self.assertIn('export HIVE_INSTALL_CORE=1', script)
         self.assertIn('unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT PYTHONPATH PYTHONHOME', script)
 
     def test_unpublished_catalogue_refuses_before_any_setup(self):

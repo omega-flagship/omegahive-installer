@@ -1,5 +1,6 @@
-# The kit's tar.gz and zip files are artifacts of this workflow, not files in git.
-# The hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
+# Pack and verify the kit's tar.gz and zip files on every pull request. They are not
+# uploaded: this repository is public, and those archives hold private sources. The
+# hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
 # source.tar.gz is packed from that commit. The UI archive is /app/dist copied from
 # that tag's pins.json ui.image, the same bytes the manual installer run packs.
 # This file does not create either token. OMEGAHIVE_READ_TOKEN must read
@@ -107,12 +108,5 @@ jobs:
             --design-src design-src \
             --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
           test -f release/deploy/linux/kit-inputs/source.tar.gz
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kit-archives
-          path: |
-            release/deploy/linux/kit-inputs/source.tar.gz
-            release/deploy/linux/kit-inputs/omegadesign.zip
-            release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
-          if-no-files-found: error
+          test -f release/deploy/linux/kit-inputs/omegadesign.zip
+          test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz

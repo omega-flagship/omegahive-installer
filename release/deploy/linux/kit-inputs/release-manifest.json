@@ -415,9 +415,9 @@
  ],
  "bootstrap": {
   "helper": {
-   "bytes": 24361,
+   "bytes": 24401,
    "path": "bootstrap.py",
-   "sha256": "faf9f60b04417ed886a67a77a991975d8aba049c4f2a0881303404300a200d94"
+   "sha256": "55dc16a5eaead86bb49fd7f4b5fb3f6843817cb50db0e08bb880b6947d0ee9a8"
   },
   "seed": {
    "bytes": 1627,

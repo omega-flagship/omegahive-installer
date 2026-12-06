@@ -20,7 +20,7 @@ import zipfile
 
 FINAL_RELEASE_BOUND = True
 INPUTS_BYTES = 2201
-INPUTS_SHA256 = 'a41ac955b97b98adbb3a9ba29658a6a65d83fe8d76da1da912fd19d4ac966918'
+INPUTS_SHA256 = '9e461facaf1054acf24159a41e24d24dc55954313b8b3e4d55c1acc1d31011a5'
 # The reviewed subject. The October branch name is not a second pin: the manifest's branch must equal this one.
 BOUND_BRANCH = 'main'
 # Test files at the bound hive commit name the macOS home prefix on purpose. Every other public file still refuses it.

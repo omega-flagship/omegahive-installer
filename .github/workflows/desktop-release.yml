@@ -59,6 +59,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      # This repository is public. Refuse before any private checkout or pack while the
+      # scrub list is still the owner-review sentinel; nothing is uploaded until then.
+      - name: Owner scrub list is in place
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          terms = json.load(open('release/deploy/linux/kit-inputs.json'))['forbidden_public_terms']
+          if terms == ['xqv-not-in-tree-9f3a']:
+              sys.exit('the scrub list is still the sentinel; the owner review has not replaced it')
+          PY
+
       - name: Read and package tokens
         env:
           TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
@@ -115,15 +126,9 @@ jobs:
             --hive hive-src --deploy-pins /tmp/pins.json --design-src design-src \
             --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json" \
             --create-stamp "$RUNNER_TEMP/create.json"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kit-archives
-          path: |
-            release/deploy/linux/kit-inputs/source.tar.gz
-            release/deploy/linux/kit-inputs/omegadesign.zip
-            release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
-          if-no-files-found: error
+          test -f release/deploy/linux/kit-inputs/source.tar.gz
+          test -f release/deploy/linux/kit-inputs/omegadesign.zip
+          test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
 
       - name: Runtime release for the hive's SWI-Prolog pins
         id: runtime

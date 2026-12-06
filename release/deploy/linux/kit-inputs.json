@@ -1,14 +1,14 @@
 {
  "artifacts": [
   {
-   "bytes": 81668,
+   "bytes": 82145,
    "path": "install.py",
-   "sha256": "74682dfd3b2c3f8dc147c2af4f94ab401d52669573f288699cdc541e770b59b7"
+   "sha256": "dd58da9b1206b67b5c754f171cee3d93b6a7b6217b488349af247d773f4fab33"
   },
   {
    "bytes": 1495092,
    "path": "release-manifest.json",
-   "sha256": "bbb3e7cf7dd7f0d86bcca67e33e6a0bea74f066fdcc9f19a5435dff83845c224"
+   "sha256": "e31d7dc235518fab890a8293ac1e8d55e6446d9eccc3018ebbff74097512296a"
   },
   {
    "bytes": 61983507,
@@ -63,15 +63,15 @@
   "tree": "1dce1253e7ce76ac497ffb2af3bf603aa1d8b31c"
  },
  "installer_template": {
-  "bytes": 3895,
+  "bytes": 4103,
   "path": "installer.sh",
-  "sha256": "6bfbf6f3d46d4cb85020ef6f6506926b96c5b8947df7e9cfa0af23c6989ab7fd"
+  "sha256": "57dd8fc1496919b21b4db3c0fd18c14b6a7f6dc5703cbc956f723f5ddbc43496"
  },
  "ready": true,
  "release_manifest": {
-  "bytes": 1496390,
+  "bytes": 1495092,
   "path": "release-manifest.json",
-  "sha256": "d096382ae896b3f292405a73eca81646a92a95fae3d9fdf809464335e5ea8d70"
+  "sha256": "e31d7dc235518fab890a8293ac1e8d55e6446d9eccc3018ebbff74097512296a"
  },
  "schema": "omegahive-linux-kit-inputs/1"
 }
