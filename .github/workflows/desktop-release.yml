@@ -11,11 +11,14 @@
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
 # token when one is already available to this repository. This file does not
-# create that token. OMEGAHIVE_READ_TOKEN must read omegahive, omegahive-deploy,
-# and omegahive-ui. OMEGAHIVE_PACKAGES_TOKEN is the only credential sent to
-# ghcr.io to pull ghcr.io/omega-flagship/omegahive-ui. This file does not create
-# that token either.
-# Create is the public omegadesign-app commit named by the same pins.
+# create that token. OMEGAHIVE_READ_TOKEN, a fine-grained token owned by
+# omega-flagship with Contents read-only, must read omegahive, omegahive-deploy,
+# omegahive-ui, and omegadesign-app (Create, a private repository).
+# OMEGAHIVE_PACKAGES_TOKEN is the only credential sent to ghcr.io to pull
+# ghcr.io/omega-flagship/omegahive-ui: a classic token with read:packages alone,
+# since ghcr.io takes no fine-grained token and docker login needs its user. This
+# file does not create that token either.
+# Create is the omegadesign-app commit named by the same pins.
 # The hive's public submodules are fetched afterwards, without that token.
 # The zips use the test update channel.
 # The Mac and Windows zips also carry what the pinned hive's installer reads beside
@@ -96,6 +99,7 @@ jobs:
           ref: ${{ steps.deploy.outputs.design }}
           path: design-src
           persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
 
       - name: Pinned omegahive-ui dist
         env:

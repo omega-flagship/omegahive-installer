@@ -3,9 +3,10 @@
 # source.tar.gz is packed from that commit. The UI archive is /app/dist copied from
 # that tag's pins.json ui.image, the same bytes the manual installer run packs.
 # This file does not create either token. OMEGAHIVE_READ_TOKEN must read
-# omegahive, omegahive-deploy, and omegahive-ui. OMEGAHIVE_PACKAGES_TOKEN is
+# omegahive, omegahive-deploy, omegahive-ui, and omegadesign-app. OMEGAHIVE_PACKAGES_TOKEN is
 # the only credential sent to ghcr.io to pull the UI image.
-# Create is packed from the public omegadesign-app commit in the same pins.
+# Create is packed from the omegadesign-app commit in the same pins, a private
+# repository read with OMEGAHIVE_READ_TOKEN.
 name: kit-archives
 
 on:
@@ -87,6 +88,7 @@ jobs:
           ref: ${{ steps.deploy.outputs.design }}
           path: design-src
           persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
 
       - name: Pinned omegahive-ui dist
         env:
