@@ -3,3 +3,6 @@ kit-inputs/omegaassist.zip
 kit-inputs/omegadesign.zip
 kit-inputs/ui-dist-r2.tar.gz
 kit-output/
+kit-inputs/install.py
+kit-inputs/bootstrap.py
+kit-inputs/installer.sh

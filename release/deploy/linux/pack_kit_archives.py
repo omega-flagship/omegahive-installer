@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Write the kit archives next to the manifest. They are pipeline artifacts, not git files.
 
-Without --deploy-pins, the zip and UI tar are copied from ci/linux-x86/inputs and
-source.tar.gz is packed from the omegahive checkout named by --hive. With --deploy-pins,
-source.tar.gz is packed from that pin's hive commit and the UI tar is packed from
---ui-dist, which must be the pinned omegahive-ui image's /app/dist.
+source.tar.gz is packed from the deploy pin's hive commit in the omegahive checkout
+named by --hive, and the UI tar from --ui-dist, which must be the pinned omegahive-ui
+image's /app/dist. install.py, bootstrap.py, and installer.sh are copied beside them.
 """
 import gzip
 import hashlib
@@ -12,7 +11,6 @@ import io
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -36,11 +34,8 @@ def release_id_for(deploy):
     return f'hive-{tag}'
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
 INPUTS = HERE / 'kit-inputs'
-PUBLIC = REPO / 'ci' / 'linux-x86' / 'inputs'
 PREFIX = 'omegahive'
-COPIES = ('omegadesign.zip', 'ui-dist-r2.tar.gz')
 SKIP_APP = {'__pycache__', '.git', 'node_modules', '.venv', 'venv', 'data', 'store', 'var'}
 LINUX_FILES = ('install.py', 'control.py', 'serve.py', 'omegahive.service.in')
 
@@ -408,34 +403,10 @@ def main():
     ui_source = argument('--ui-source')
     design_src = argument('--design-src') if '--design-src' in sys.argv else None
     create_stamp = argument('--create-stamp') if '--create-stamp' in sys.argv else None
-    if hive is not None:
-        hive = Path(hive)
-    if deploy_pins is not None:
-        if hive is None:
-            raise SystemExit('--deploy-pins needs --hive')
-        retarget(hive, deploy_pins, ui_dist, ui_source, design_src, create_stamp)
-        print('retargeted')
-        return
-    spec = json.loads((HERE / 'kit-inputs.json').read_text())
-    pins = {row['path']: row for row in spec['artifacts']}
-    INPUTS.mkdir(mode=0o755, exist_ok=True)
-    written = []
-    if hive is not None:
-        body = pack_source(hive, spec['github']['commit'])
-        row = pins['source.tar.gz']
-        if len(body) != row['bytes'] or sha256(body) != row['sha256']:
-            raise SystemExit(f"source.tar.gz is {len(body)} {sha256(body)}, pin is {row['bytes']} {row['sha256']}")
-        write_file('source.tar.gz', body)
-        written.append('source.tar.gz')
-    for name in COPIES:
-        src = PUBLIC / name
-        body = src.read_bytes()
-        row = pins[name]
-        if len(body) != row['bytes'] or sha256(body) != row['sha256']:
-            raise SystemExit(f"{name} does not match kit-inputs.json")
-        write_file(name, body)
-        written.append(name)
-    print(' '.join(written))
+    if hive is None or deploy_pins is None:
+        raise SystemExit('pack_kit_archives.py needs --hive and --deploy-pins')
+    retarget(Path(hive), deploy_pins, ui_dist, ui_source, design_src, create_stamp)
+    print('retargeted')
 
 
 if __name__ == '__main__':
