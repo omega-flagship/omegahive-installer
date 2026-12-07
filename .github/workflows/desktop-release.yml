@@ -11,7 +11,7 @@
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
 # token when one is already available to this repository. This file does not
-# create that token. OMEGAHIVE_READ_TOKEN, a fine-grained token owned by
+# create that token. OMEGAHIVE_INSTALLER_READ_TOKEN, a fine-grained token owned by
 # omega-flagship with Contents read-only, must read omegahive, omegahive-deploy,
 # omegahive-ui, and omegadesign-app (Create, a private repository).
 # OMEGAHIVE_PACKAGES_TOKEN is the only credential sent to ghcr.io to pull
@@ -72,11 +72,11 @@ jobs:
 
       - name: Read and package tokens
         env:
-          TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
           PACKAGES: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "OMEGAHIVE_READ_TOKEN is not set."
+            echo "OMEGAHIVE_INSTALLER_READ_TOKEN is not set."
             exit 1
           fi
           if [ -z "$PACKAGES" ]; then
@@ -88,7 +88,7 @@ jobs:
         id: deploy
         env:
           TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
         working-directory: release/deploy/linux
         run: python3 resolve_deploy_tag.py
 
@@ -98,7 +98,7 @@ jobs:
           ref: ${{ steps.deploy.outputs.commit }}
           path: hive-src
           persist-credentials: false
-          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
 
       - name: Public submodules of the hive
         working-directory: hive-src
@@ -110,11 +110,11 @@ jobs:
           ref: ${{ steps.deploy.outputs.design }}
           path: design-src
           persist-credentials: false
-          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
 
       - name: Pinned omegahive-ui dist
         env:
-          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
           GHCR_TOKEN: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
         run: |
           python3 release/deploy/linux/fetch_pinned_ui.py \

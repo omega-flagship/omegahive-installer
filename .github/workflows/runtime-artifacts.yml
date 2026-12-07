@@ -9,7 +9,7 @@
 # the Linux x86_64 files on ubuntu-22.04 by install/macos/build-swipl-bundle-linux.sh.
 # A pull request builds both and uploads them as an artifact. Only workflow_dispatch
 # publishes. The dialog asks for the same pr-<number> as "Create the omega hive installers".
-# OMEGAHIVE_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
+# OMEGAHIVE_INSTALLER_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
 name: Build the prebuilt SWI-Prolog and janus
 
 on:
@@ -50,10 +50,10 @@ jobs:
 
       - name: Read token
         env:
-          TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "OMEGAHIVE_READ_TOKEN is not set."
+            echo "OMEGAHIVE_INSTALLER_READ_TOKEN is not set."
             exit 1
           fi
 
@@ -62,7 +62,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           PACK_NEWEST_ON_MAIN: ${{ github.event_name == 'pull_request' && '1' || '' }}
-          GH_TOKEN: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
         working-directory: release/deploy/linux
         run: python3 resolve_deploy_tag.py
 
@@ -72,7 +72,7 @@ jobs:
           ref: ${{ steps.deploy.outputs.commit }}
           path: hive-src
           persist-credentials: false
-          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
 
       - name: Runtime key
         id: key
@@ -113,7 +113,7 @@ jobs:
           ref: ${{ needs.key.outputs.commit }}
           path: hive-src
           persist-credentials: false
-          token: ${{ secrets.OMEGAHIVE_READ_TOKEN }}
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
 
       - name: Build ${{ matrix.name }}
         env:
