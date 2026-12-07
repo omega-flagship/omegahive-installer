@@ -78,9 +78,9 @@ The local R2 source inventory verified the L0 `deploy/linux/` module paths in tr
 
 ## Scrub review
 
-`forbidden_public_terms` is a private, reviewed input list; it is not placed in
-the output. This bind's list is the sentinel `xqv-not-in-tree-9f3a`, waiting for
-the owner review on the issue. The builder rejects those terms in public
+`forbidden_public_terms` is a reviewed input list; it is not placed in
+the output. This bind's list is `omega-universe`, the staging host name already
+published in the release notes. The builder rejects those terms in public
 text/member names and rejects platform user-directory paths. Four test files at
 the bound commit name the macOS home prefix on purpose and are exempt from that
 one check: `hive/tests/test_feedback.py`, `hive/tests/test_repo_map_sources.py`,
