@@ -200,7 +200,7 @@ or overwrite a previously published asset. Resumption is limited to matching
 release/source identity, not an in-place upgrade across releases.
 
 Regression evidence and the remaining real-VM qualification are recorded in
-`docs/trials/2026-10-29-installer-reliability.md` at the installer repository root.
+`docs/installer-trials/2026-10-29-installer-reliability.md` in `omega-flagship/.github-private`.
 
 ## Sudo compatibility and directory permissions
 
