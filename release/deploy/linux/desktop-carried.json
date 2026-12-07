@@ -1,0 +1,20 @@
+{
+ "schema": "omegahive-desktop-carried/1",
+ "source": {
+  "repository": "omega-flagship/omegahive-installer",
+  "release": "mac-hive-v0.43",
+  "asset": "Omega-Hive-Mac-v0.43.zip",
+  "sha256": "093cf8bc4344152c2de13133b4d2fc742960b318ccdc1bbd817689c0403f78cd",
+  "member_dir": "Omega Hive v0.43/omegahive/install/macos/"
+ },
+ "files": [
+  {
+   "name": "omegacode-309df.tgz",
+   "sha256": "64cbe4a1087a0fa5332b4a0aefec13b23f431cbe806f9dfe595466f51d868a08"
+  },
+  {
+   "name": "omega-tools-4e57d67.tgz",
+   "sha256": "a0e4297a5d7a9e4d137cbdf806d4957cd84ff61fd3f7a1973c18c87eb615636d"
+  }
+ ]
+}

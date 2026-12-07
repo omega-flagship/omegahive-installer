@@ -35,7 +35,7 @@ def catalogue():
     platform['source_payload']['prefix'] = 'source-root'
     apps = [{'id': name, 'path': 'payload/' + name + '.zip', 'prefix': name + '/1/',
              'bytes': 1, 'sha256': 'c' * 64, 'digest': 'sha256:' + 'd' * 64,
-             'files': [row('plugin.json', b'{}')]} for name in ('omegaassist', 'omegadesign')]
+             'files': [row('plugin.json', b'{}')]} for name in ('omegadesign',)]
     return {'schema': 'studio-linux-user-release/2', 'ready': True, 'release_id': 'test-1',
             'source_revision': '1' * 40, 'source_tree': '2' * 40, 'petta_commit': '3' * 40,
             'min_free_bytes': 5 * 1024**3, 'core_roots': sorted(install.CORE_ROOTS),
@@ -120,9 +120,12 @@ class InstallerTests(unittest.TestCase):
         exec(compile(ast.Module(body=[helper], type_ignores=[]), '<bootstrap environment mapper>', 'exec'), namespace)
         actual = namespace['installer_environment']({'HOME': '/home/user', 'DISPLAY': ':1',
             'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority',
+            'HIVE_INSTALL_CORE': '1',
             'OPENROUTER_API_KEY': 'secret-not-exported', 'LD_PRELOAD': '/unsafe', 'DBUS_SESSION_BUS_ADDRESS': 'unsafe'})
         self.assertEqual(actual, {'HOME': '/home/user', 'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
-            'DISPLAY': ':1', 'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority'})
+            'DISPLAY': ':1', 'WAYLAND_DISPLAY': 'wayland-0', 'XAUTHORITY': '/home/user/.Xauthority',
+            'HIVE_INSTALL_CORE': '1'})
+        self.assertIn('export HIVE_INSTALL_CORE=1', script)
         self.assertIn('unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT PYTHONPATH PYTHONHOME', script)
 
     def test_unpublished_catalogue_refuses_before_any_setup(self):

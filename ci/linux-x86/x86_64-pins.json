@@ -20,7 +20,7 @@
     "swipl_source 1a078f18... (13684969 B)",
     "petta_source de1e2474... codeload",
     "ui_prebuilt 37be24f5.../f5efdb6d...",
-    "apps omegaassist 71d182fb..., omegadesign 38671264..."
+    "apps omegadesign 38671264..."
   ],
   "core_lock": "coordination/hive-prs/bundles/hive-requirements-linux-x86_64.lock",
   "python_stripped": {

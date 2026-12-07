@@ -1,0 +1,112 @@
+# Pack and verify the kit's tar.gz and zip files on every pull request. They are not
+# uploaded: this repository is public, and those archives hold private sources. The
+# hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
+# source.tar.gz is packed from that commit. The UI archive is /app/dist copied from
+# that tag's pins.json ui.image, the same bytes the manual installer run packs.
+# This file does not create either token. OMEGAHIVE_INSTALLER_READ_TOKEN must read
+# omegahive, omegahive-deploy, omegahive-ui, and omegadesign-app. OMEGAHIVE_PACKAGES_TOKEN is
+# the only credential sent to ghcr.io to pull the UI image.
+# Create is packed from the omegadesign-app commit in the same pins, a private
+# repository read with OMEGAHIVE_INSTALLER_READ_TOKEN.
+name: kit-archives
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: kit-archives-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Kit contract tests
+        working-directory: release/deploy/linux
+        run: python3 -B -m unittest test_build_kit.py test_deploy_choice.py test_desktop_inputs.py -q
+
+  archives:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read token for the private repositories
+        env:
+          TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+          PACKAGES: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "OMEGAHIVE_INSTALLER_READ_TOKEN is not set. source.tar.gz cannot be packed."
+            exit 1
+          fi
+          if [ -z "$PACKAGES" ]; then
+            echo "OMEGAHIVE_PACKAGES_TOKEN is not set. The UI image cannot be pulled."
+            exit 1
+          fi
+
+      - name: Newest deploy pin
+        id: deploy
+        env:
+          PACK_NEWEST_ON_MAIN: '1'
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+        working-directory: release/deploy/linux
+        run: python3 resolve_deploy_tag.py
+
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegahive
+          ref: ${{ steps.deploy.outputs.commit }}
+          path: hive-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+
+      - name: Public submodules
+        working-directory: hive-src
+        run: git submodule update --init --recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegadesign-app
+          ref: ${{ steps.deploy.outputs.design }}
+          path: design-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+
+      - name: Pinned omegahive-ui dist
+        env:
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.OMEGAHIVE_PACKAGES_TOKEN }}
+        run: |
+          python3 release/deploy/linux/fetch_pinned_ui.py \
+            --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"
+
+      - name: Pack the archives for this deploy
+        env:
+          OMEGAHIVE_DEPLOY_COMMIT: ${{ steps.deploy.outputs.commit }}
+        run: |
+          python3 release/deploy/linux/pack_kit_archives.py \
+            --hive hive-src --deploy-pins /tmp/pins.json \
+            --design-src design-src \
+            --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
+          test -f release/deploy/linux/kit-inputs/source.tar.gz
+          test -f release/deploy/linux/kit-inputs/omegadesign.zip
+          test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz

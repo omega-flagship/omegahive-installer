@@ -175,8 +175,8 @@ def validate_catalogue(value):
              and type(item["sha256"]) is str and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
              "The prebuilt UI archive or manifest is not checksum-pinned.")
         relative(item["path"])
-    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"]} == {"omegaassist", "omegadesign"}
-         and len(value["apps"]) == 2, "The reviewed Assist and Studio packages are both required.")
+    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"]} == {"omegadesign"}
+         and len(value["apps"]) == 1, "The reviewed Create package is required.")
     for app in value["apps"]:
         need(type(app) is dict and type(app.get("digest")) is str
              and re.fullmatch("sha256:[a-f0-9]{64}", app["digest"])
@@ -1001,6 +1001,14 @@ class Installer:
         # Linger keeps this user's own service manager running after logout and at boot.
         self.sudo(["/usr/bin/loginctl", "enable-linger", linger_user()], timeout=60)
 
+    def ensure_core(self, app):
+        # The sealed desktop script sets this. The older CI catalogue does not, so its install is unchanged.
+        if os.environ.get("HIVE_INSTALL_CORE") != "1":
+            return
+        script = app / "scripts/setup_core.py"
+        need(script.is_file(), "This hive has no scripts/setup_core.py, so its minds cannot start.")
+        self.run(["/usr/bin/python3", str(script)], cwd=str(app), timeout=900)
+
     def install(self):
         # Check existing launch/service ancestors before creating progress or using sudo.
         for name in (".local", ".local/bin", ".local/share", ".config", ".config/systemd", ".config/systemd/user"):
@@ -1061,6 +1069,7 @@ class Installer:
                 plugins.append(str(folder))
             # No sudo occurs until the complete source/module/app inventories have matched.
             self.apt()
+            self.ensure_core(app)
             self.run(["/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "--pid", "--fork", "/usr/bin/true"], timeout=10)
             uvroot = runtime / "runtime/uv"
             extract_tool(self.fetch(selected["uv"]), uvroot)

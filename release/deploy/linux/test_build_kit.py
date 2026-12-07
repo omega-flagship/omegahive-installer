@@ -120,8 +120,7 @@ def release_fixture():
             'core_roots': sorted(kit.ROOTS), 'python_version': '3.12.1', 'uv_version': '1.0.0',
             'swipl_version': '9.0.0', 'petta_commit': 'e' * 40, 'ui_prebuilt': ui_spec(manifest_raw),
             'platforms': {'x86_64': platform, 'aarch64': copy.deepcopy(platform)},
-            'apps': [{'id': name, 'path': name + '.zip', 'digest': 'sha256:' + 'd' * 64}
-                     for name in ('omegaassist', 'omegadesign')],
+            'apps': [{'id': 'omegadesign', 'path': 'omegadesign.zip', 'digest': 'sha256:' + 'd' * 64}],
             'bootstrap': {'helper': {'path': 'seed.py'}, 'seed': {'path': 'seed.json'}},
             'module_files': [], 'default_model': 'openrouter/example/model',
             'embedding_model': 'mock/hash', 'ssh_target': None}
@@ -129,10 +128,10 @@ def release_fixture():
 
 
 class KitContract(unittest.TestCase):
-    def test_disabled_main_refuses_before_file_or_argument_effects(self):
+    def test_bound_main_refuses_without_the_explicit_flag(self):
         with patch.object(kit, 'read_exact', side_effect=AssertionError('unexpected read')):
-            with patch.object(kit.argparse, 'ArgumentParser', side_effect=AssertionError('unexpected parsing')):
-                with self.assertRaisesRegex(kit.Refused, 'build_source_unbound'):
+            with patch.object(kit.sys, 'argv', ['build_kit.py']):
+                with self.assertRaisesRegex(kit.Refused, 'explicit_build_required'):
                     kit.main()
 
     def test_duplicate_and_nonfinite_json_refused(self):

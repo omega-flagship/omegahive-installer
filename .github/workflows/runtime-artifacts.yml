@@ -1,0 +1,167 @@
+# The prebuilt SWI-Prolog bundle and janus-swi wheel the Mac and Windows zips carry.
+#
+# One release of this repository per set of runtime build inputs, named
+# runtime-swipl-<version>-<key>. The key is a hash of the hive's two bundle build
+# scripts, their six locks, and the MICROMAMBA_, SWIPL_ and JANUS_SWI_ lines of its
+# pins.sh (desktop_inputs.py key). A release that already exists is not rebuilt.
+#
+# The Mac files are built on macos-15 (Apple Silicon) by install/macos/build-swipl-bundle.sh,
+# the Linux x86_64 files on ubuntu-22.04 by install/macos/build-swipl-bundle-linux.sh.
+# A pull request builds both and uploads them as an artifact. Only workflow_dispatch
+# publishes. The dialog asks for the same pr-<number> as "Create the omega hive installers".
+# OMEGAHIVE_INSTALLER_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
+name: Build the prebuilt SWI-Prolog and janus
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/runtime-artifacts.yml
+      - release/deploy/linux/desktop_inputs.py
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'One omegahive-deploy tag, pr-<number>, whose commit is on main.'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: runtime-artifacts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  key:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.deploy.outputs.commit }}
+      runtime_tag: ${{ steps.key.outputs.runtime_tag }}
+      exists: ${{ steps.exists.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read token
+        env:
+          TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "OMEGAHIVE_INSTALLER_READ_TOKEN is not set."
+            exit 1
+          fi
+
+      - name: Chosen deploy pin
+        id: deploy
+        env:
+          TAG: ${{ inputs.tag }}
+          PACK_NEWEST_ON_MAIN: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+        working-directory: release/deploy/linux
+        run: python3 resolve_deploy_tag.py
+
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegahive
+          ref: ${{ steps.deploy.outputs.commit }}
+          path: hive-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+
+      - name: Runtime key
+        id: key
+        run: python3 release/deploy/linux/desktop_inputs.py key --hive hive-src
+
+      - name: Already published
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.key.outputs.runtime_tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already published."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: key
+    if: needs.key.outputs.exists != 'true' || github.event_name == 'pull_request'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-15
+            script: build-swipl-bundle.sh
+            name: macos-arm64
+          - runner: ubuntu-22.04
+            script: build-swipl-bundle-linux.sh
+            name: linux-x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: omega-flagship/omegahive
+          ref: ${{ needs.key.outputs.commit }}
+          path: hive-src
+          persist-credentials: false
+          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+
+      - name: Build ${{ matrix.name }}
+        env:
+          OUTDIR: ${{ runner.temp }}/out
+        run: bash "hive-src/install/macos/${{ matrix.script }}" "$RUNNER_TEMP/work"
+
+      - name: Bundle check, unpacked in a new HOME with the build's conda Python
+        run: |
+          bash hive-src/install/macos/check-swipl-bundle.sh "$RUNNER_TEMP/out/swipl-"*"-${{ matrix.name }}.tar.gz" \
+            "$(ls "$RUNNER_TEMP"/out/janus_swi-*.whl)" "$RUNNER_TEMP/work/envs/py" "$RUNNER_TEMP/check"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+
+  publish:
+    needs: [key, build]
+    if: github.event_name == 'workflow_dispatch' && needs.key.outputs.exists != 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runtime-*
+          path: runtime
+          merge-multiple: true
+
+      - name: Four files, each matching its .sha256
+        working-directory: runtime
+        run: |
+          ls -l
+          test "$(ls *.tar.gz *.whl | wc -l)" = 4
+          for f in *.tar.gz *.whl; do
+            test -f "$f.sha256"
+            sha256sum -c "$f.sha256"
+          done
+
+      - name: Publish the runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.key.outputs.runtime_tag }}
+          COMMIT: ${{ needs.key.outputs.commit }}
+        working-directory: runtime
+        run: |
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" ./* \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "$TAG" \
+            --notes "The prebuilt SWI-Prolog bundles and janus-swi wheels for macOS arm64 and Linux x86_64, built from omega-flagship/omegahive $COMMIT by install/macos/build-swipl-bundle.sh and build-swipl-bundle-linux.sh. An input of \"Create the omega hive installers\", not an installer."

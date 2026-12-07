@@ -5,9 +5,10 @@ It does not download, authenticate, install dependencies, invoke Git, execute
 supplied code, build the application or UI, or publish a release. Browser access to a
 private release never becomes a token or cookie for a later command.
 
-This Source is disabled: `FINAL_RELEASE_BOUND` is false and both input-manifest
-pins are null. The example is data only and cannot build a kit. Exact release,
-runtime, app, bootstrap and scrub-review inputs remain required.
+This source is bound. `FINAL_RELEASE_BOUND` is true, and `INPUTS_BYTES` with
+`INPUTS_SHA256` pin `kit-inputs.json`. `kit-inputs.example.json` stays unbound
+and cannot build a kit. Exact release, runtime, app, bootstrap and scrub-review
+inputs remain required.
 
 ## Fixed local inputs
 
@@ -21,7 +22,7 @@ The outer `kit-inputs.json` keeps the seven-key `omegahive-linux-kit-inputs/1` s
 
 ## Prebuilt UI in the release manifest
 
-The pinned `release_manifest` artifact contains the separate release-manifest document. That document uses schema `studio-linux-user-release/2`; its `ui_prebuilt` field is nested inside the release manifest and does not add a key to `kit-inputs.json`. The release v2 contract has no `node_version` or per-platform `node` package. The historical kit packager R3 donor validates the earlier release-manifest schema. This disabled R7 Source successor implements v2 validation; its execution and release qualification remain unestablished.
+The pinned `release_manifest` artifact contains the separate release-manifest document. That document uses schema `studio-linux-user-release/2`; its `ui_prebuilt` field is nested inside the release manifest and does not add a key to `kit-inputs.json`. The release v2 contract has no `node_version` or per-platform `node` package. The historical kit packager R3 donor validates the earlier release-manifest schema. This R7 Source successor implements v2 validation. This bind's kit tests have been run. Release qualification remains open, and this file is not a publication.
 
 `ui_prebuilt` has exactly `archive`, `manifest`, `source_revision`, and `source_tree`. Each of `archive` and `manifest` is an exact `{path, bytes, sha256}` `ArtifactSpec`. Their local files must also be included in `kit-inputs.artifacts`; the builder verifies each file against its declared path, byte count, and SHA256. `source_revision` and `source_tree` must match the raw UI manifest's `source_commit` and `source_tree`. They describe the UI build source independently from the release tarball's `github.commit` and `github.tree`.
 
@@ -31,10 +32,13 @@ The packager verifies the entire UI tar against the manifest: every declared fil
 
 The builder packages the already-built UI only after these checks. The user's installer runs no `node`, `npm`, or UI build step, and does not need Node for the UI.
 
-The GitHub subject binds the repository, exact `release/linux-test-20261028`
-branch, full commit and tree, one unsigned HTTPS release-asset tarball URL, and
+The GitHub subject binds the repository `omega-flagship/omegahive`, the branch
+named `BOUND_BRANCH` in `build_kit.py` (this bind: `main`), the commit and the
+file tree of the supplied tarball, one unsigned HTTPS release-asset tarball URL, and
 one top-level tar prefix. The URL is provenance data; the builder makes no HTTP
-request. Both architecture rows must reference the same source tarball object.
+request. This bind's URL is
+`https://github.com/omega-flagship/omegahive/releases/download/hive-e2b00d53/source.tar.gz`.
+The tag `hive-e2b00d53` is not a release, and the builder does not fetch the URL. Both architecture rows must reference the same source tarball object.
 Their explicit `source_payload.prefix` must exactly equal `github.source_prefix`:
 one nonempty canonical component, without slash or trailing slash. The reviewed
 installer successor uses this same field to validate all archive paths and strip
@@ -46,7 +50,14 @@ slash. This matches the prefix-aware extractor's acceptance contract.
 The tarball's entire declared file vector is verified, and its Git blob/tree
 identities are recomputed from bytes and executable modes. A tarball with export
 omissions does not qualify as the supplied full Git tree. Such a mismatch must
-be reconciled explicitly before a final release is bound.
+be reconciled explicitly before a final release is bound. This bind is that
+reconciliation. The commit is `e2b00d535c8fcf70bf914b1c03157029e67a4b57`. Its
+git root tree contains three submodule gitlinks (`third_party/Omega`,
+`third_party/iter`, `third_party/iter-metta`), which are not files, and it has
+no `deploy/linux` tree. The bound archive tree is
+`1dce1253e7ce76ac497ffb2af3bf603aa1d8b31c`: that commit's files plus
+`deploy/linux/install.py`, `control.py`, `serve.py`, and
+`omegahive.service.in` from this repository.
 
 All module rows join both source vectors; the top-level `install.py` joins
 `deploy/linux/install.py`. Both app archives keep their exact original bytes and
@@ -63,14 +74,20 @@ of row order. Directory-named app ZIP entries must have compatible directory
 type (or no Unix type), zero uncompressed body/CRC, and an actually empty decoded
 body; a trailing slash cannot hide a symlink, regular-file type or payload.
 
-The local R2 source inventory verified the L0 `deploy/linux/` module paths in tree `a56a4f732610a6b43198ac4bf0652b83a5f790e4`. That inventory does not bind a later R3 deployment source or a GitHub release; each remains a separate subject requiring its own exact inventory. This builder must refuse a source inventory that lacks required module files rather than inject them or claim a different release is usable.
+The local R2 source inventory verified the L0 `deploy/linux/` module paths in tree `a56a4f732610a6b43198ac4bf0652b83a5f790e4`. That inventory does not bind a later R3 deployment source or a GitHub release; each remains a separate subject requiring its own exact inventory. This bind adds the four `deploy/linux` files named above because the hive commit has no such tree. The outer `install.py` is those same bytes. The manual workflow "Create the omega hive installers" does not keep that commit frozen. Its dialog asks for one `pr-<n>` whose commit is on omegahive-deploy `main`. There is no latest or previous choice, because this repository has no live installer to roll back. The run packs that tag's hive commit. The UI archive is `/app/dist` copied from the image in that tag's `pins.json` `ui.image`, the same digest the staging deploy runs. The repository read token is not sent to the registry. `OMEGAHIVE_PACKAGES_TOKEN` is the only credential used to pull that image, and this repository does not create it. It is not a rebuild of `hive/ui`. SWI-Prolog, PeTTa and janus-swi follow that tag's `runtime` block, and Python stays the 3.12 standalone. The only bundled app is Create, the `omegadesign-app` commit named by the tag. Assist is not bundled. The install sets `HIVE_APP_INSTALLS` for the `foundation_create_code` swarm and `HIVE_STUDIO_SESSIONS=on`. The sealed script sets `HIVE_INSTALL_CORE=1`, and the installer then runs `scripts/setup_core.py`, which clones the pinned Omega and Iter revisions from the public repositories named in `core-dependency.json`. Those clones are not inside the archive.
 
 ## Scrub review
 
 `forbidden_public_terms` is a private, reviewed input list; it is not placed in
-the output. The builder rejects those terms in public text/member names and
-rejects platform user-directory paths. Reviewers must supply a complete relevant
-list and inspect the release payload. This finite text check cannot establish
+the output. This bind's list is the sentinel `xqv-not-in-tree-9f3a`, waiting for
+the owner review on the issue. The builder rejects those terms in public
+text/member names and rejects platform user-directory paths. Four test files at
+the bound commit name the macOS home prefix on purpose and are exempt from that
+one check: `hive/tests/test_feedback.py`, `hive/tests/test_repo_map_sources.py`,
+`hive/ui/src/api/sim/noRealPeople.test.ts`, and
+`hive/ui/src/features/feedback/report.test.ts`. Every other public file is still
+refused. Reviewers must supply a complete relevant list and inspect the release
+payload. This finite text check cannot establish
 that every possible personal datum has been removed, especially from binary
 assets. The tool's code and documentation contain no machine-specific paths or
 individual account names. Archive checksums identify bytes, not signatures or

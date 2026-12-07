@@ -18,9 +18,18 @@ import tarfile
 from urllib.parse import urlsplit
 import zipfile
 
-FINAL_RELEASE_BOUND = False
-INPUTS_BYTES = None
-INPUTS_SHA256 = None
+FINAL_RELEASE_BOUND = True
+INPUTS_BYTES = 2201
+INPUTS_SHA256 = '9e461facaf1054acf24159a41e24d24dc55954313b8b3e4d55c1acc1d31011a5'
+# The reviewed subject. The October branch name is not a second pin: the manifest's branch must equal this one.
+BOUND_BRANCH = 'main'
+# Test files at the bound hive commit name the macOS home prefix on purpose. Every other public file still refuses it.
+PLATFORM_PATH_FIXTURES = frozenset({
+    'hive/tests/test_feedback.py',
+    'hive/tests/test_repo_map_sources.py',
+    'hive/ui/src/api/sim/noRealPeople.test.ts',
+    'hive/ui/src/features/feedback/report.test.ts',
+})
 HERE = Path(__file__).resolve().parent
 INPUTS = HERE / 'kit-inputs.json'
 INPUT_ROOT = HERE / 'kit-inputs'
@@ -103,14 +112,18 @@ def public_text(raw, terms):
 
 def public_file(name, raw, terms):
     require(len(raw) <= 8 * 1024**2, 'public_file_screen_bound')
-    if PurePosixPath(name).suffix.casefold() in TEXT_SUFFIXES:
-        public_text(raw, terms)
+    text = PurePosixPath(name).suffix.casefold() in TEXT_SUFFIXES
+    if not text:
+        try:
+            raw.decode('utf-8')
+        except UnicodeDecodeError:
+            return
+        text = True
+    if not text:
         return
-    # Unknown/extensionless UTF-8 files are also screened. Non-UTF-8 bytes (for
-    # example binary fonts) remain hash-checked binary data, not decoded text.
-    try:
-        raw.decode('utf-8')
-    except UnicodeDecodeError:
+    if name in PLATFORM_PATH_FIXTURES:
+        folded = raw.decode('utf-8').casefold()
+        require(not any(term.casefold() in folded for term in terms), 'private_term_in_public_text')
         return
     public_text(raw, terms)
 
@@ -476,8 +489,8 @@ def references(release):
                     and type(item.get('bytes')) is int and 0 < item['bytes'] <= 512 * 1024**2
                     and type(item.get('sha256')) is str and re.fullmatch('[a-f0-9]{64}', item['sha256']),
                     'public_runtime_pin_required')
-    require(type(release.get('apps')) is list and len(release['apps']) == 2
-            and {item['id'] for item in release['apps']} == {'omegaassist', 'omegadesign'}, 'both_apps_required')
+    require(type(release.get('apps')) is list and len(release['apps']) == 1
+            and {item['id'] for item in release['apps']} == {'omegadesign'}, 'create_app_required')
     for item in release['apps']:
         require(type(item.get('digest')) is str and re.fullmatch('sha256:[a-f0-9]{64}', item['digest']),
                 'program_digest_required')
@@ -511,7 +524,14 @@ def main():
     parser.add_argument('--build-reviewed-kit', action='store_true')
     args = parser.parse_args()
     require(args.build_reviewed_kit, 'explicit_build_required')
-    input_pin = {'path': INPUTS.name, 'bytes': INPUTS_BYTES, 'sha256': INPUTS_SHA256}
+    deploy = os.environ.get('OMEGAHIVE_DEPLOY_COMMIT', '')
+    if deploy:
+        require(re.fullmatch(r'[a-f0-9]{40}', deploy) is not None, 'deploy_commit')
+        body = (HERE / 'kit-inputs.json').read_bytes()
+        input_pin = {'path': 'kit-inputs.json', 'bytes': len(body),
+                     'sha256': hashlib.sha256(body).hexdigest()}
+    else:
+        input_pin = {'path': INPUTS.name, 'bytes': INPUTS_BYTES, 'sha256': INPUTS_SHA256}
     raw = read_exact(HERE, input_pin)
     spec = strict_json(raw)
     require(type(spec) is dict and set(spec) == {'schema', 'ready', 'github', 'forbidden_public_terms',
@@ -522,10 +542,12 @@ def main():
     require(type(github) is dict and set(github) == {'repository', 'branch', 'commit', 'tree',
             'source_tarball_url', 'source_prefix'}, 'closed_github_subject')
     plain_github_url(github['repository'])
-    require(re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', github['repository'])
-            and github['branch'] == 'release/linux-test-20261028'
+    require(github['repository'] == 'https://github.com/omega-flagship/omegahive'
+            and github['branch'] == BOUND_BRANCH
             and all(type(github[k]) is str and re.fullmatch('[a-f0-9]{40}', github[k]) for k in ('commit', 'tree')),
             'exact_release_branch_commit_tree_required')
+    if deploy:
+        require(github['commit'] == deploy, 'deploy_commit_mismatch')
     plain_github_url(github['source_tarball_url'], github['repository'])
     terms = spec['forbidden_public_terms']
     require(type(terms) is list and 0 < len(terms) <= 64
@@ -544,6 +566,8 @@ def main():
     prefix = source_prefix(payload, github['source_prefix'])
     require(set(artifacts) == refs, 'extra_or_missing_outer_member')
     modules = source_rows(release['module_files'])
+    # The hive commit has no deploy/linux tree. The archive adds these four files from this
+    # repository, and the outer install.py is that same install.py.
     require({'deploy/linux/install.py', 'deploy/linux/control.py', 'deploy/linux/serve.py',
              'deploy/linux/omegahive.service.in'} <= set(modules)
             and all(name.startswith('deploy/linux/') for name in modules)
