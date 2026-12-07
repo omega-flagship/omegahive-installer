@@ -32,7 +32,7 @@ The release notes record that these builds do not receive a signed update. The u
 
 Two things apply only until the first `desktop-pr-<n>` exists. Later releases skip this section.
 
-1. **Replace the scrub sentinel.** `release/deploy/linux/kit-inputs.json` still lists `forbidden_public_terms` as `xqv-not-in-tree-9f3a`. The publish step exits with `the scrub list is still the sentinel` and creates no release. An owner replaces that list. The other boxes on [#27](https://github.com/omega-flagship/omegahive-installer/issues/27) (old branches, old test releases, a history rewrite, the update key) are not part of cutting the installers.
+1. **Replace the scrub sentinel.** `release/deploy/linux/kit-inputs.json` still lists `forbidden_public_terms` as `xqv-not-in-tree-9f3a`. The first step of the build exits with `the scrub list is still the sentinel`, before any checkout or build, and the publish job checks again. No release is created. An owner replaces that list. The other boxes on [#27](https://github.com/omega-flagship/omegahive-installer/issues/27) (old branches, old test releases, a history rewrite, the update key) are not part of cutting the installers.
 2. **Publish the runtime once for this pin.** The desktop run reads a release of this repository named `runtime-swipl-<version>-<key>`. None exists until someone runs **Build the prebuilt SWI-Prolog and janus** for the same `pr-<n>` (section 3, step 2).
 
 The two Actions secrets in section 5 are already set.
@@ -46,12 +46,12 @@ Including the first, after section 2. Anyone who can run Actions on this reposit
 1. Confirm the `omegahive-deploy` tag `pr-<n>` exists and its commit is on that repository's `main`.
 2. If this repository has no release `runtime-swipl-<version>-<key>` for that hive's SWI-Prolog pins, run **Build the prebuilt SWI-Prolog and janus** (`.github/workflows/runtime-artifacts.yml`) and pass the same tag. The key is a hash of the hive's bundle build inputs (`release/deploy/linux/desktop_inputs.py`). A release that already exists is not rebuilt. Only a dispatch publishes. A pull request builds the files and uploads them as an artifact.
 3. Run **Create the omega hive installers** and pass that same tag. Wait for this run to finish before starting another.
-4. The Linux install and the Mac install run before the publish job. Either failure publishes nothing. The publish job also refuses while the sentinel in section 2 is still in place.
+4. The Linux install and the Mac install run before the publish job. Either failure publishes nothing. While the sentinel in section 2 is still in place, the first step of the build exits before those installs, and the publish job checks again.
 5. Done when this repository has a prerelease `desktop-pr-<n>` with the three installer files and the Linux script's `.sha256`.
 
 ## 4. What is not this release
 
-- `.github/workflows/kit-archives.yml` packs kit archives as a workflow artifact on pull requests and on a manual run. It does not publish `desktop-pr-<n>`.
+- `.github/workflows/kit-archives.yml` packs and checks the kit archives on pull requests and on a manual run, and does not upload them: they hold private sources. It does not publish `desktop-pr-<n>`.
 - [`KIT_BUILD_CONTRACT.md`](release/deploy/linux/KIT_BUILD_CONTRACT.md) and [`RUNTIME_CONTRACT.md`](release/deploy/linux/RUNTIME_CONTRACT.md) say what the pack refuses. They are not the steps above.
 - The staging deploy, rollback, and host data are in the `omegahive-deploy` README and in `.github-private`.
 
