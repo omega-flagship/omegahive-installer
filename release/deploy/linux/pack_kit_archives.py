@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -20,7 +21,19 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from deploy_choice import UI_IMAGE, runtime_pin
+from deploy_choice import TAG, UI_IMAGE, runtime_pin
+
+
+def release_id_for(deploy):
+    """A Linux release identity unique to this deploy tag.
+
+    recover_partial refuses a different release_id, so a shared template id would let
+    one deploy's installer clear another deploy's incomplete install.
+    """
+    tag = deploy.get('tag')
+    if not isinstance(tag, str) or TAG.fullmatch(tag) is None:
+        raise SystemExit(f'the deploy pin has no pr-<n> tag: {tag!r}')
+    return f'hive-{tag}'
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -348,6 +361,7 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
             raise SystemExit('the kit has no omegadesign app to retarget')
     if [app['id'] for app in release['apps']] != ['omegadesign']:
         raise SystemExit('the kit must carry Create and no other app')
+    release['release_id'] = release_id_for(deploy)
     # Copy the helpers before serializing the release: the release names the helper by
     # bytes and sha256, and build_kit refuses a pin that disagrees with the outer artifact.
     copies = {

@@ -46,7 +46,7 @@ def gh(*args):
 
 def main():
     if not os.environ.get('GH_TOKEN'):
-        raise SystemExit('OMEGAHIVE_READ_TOKEN is not set')
+        raise SystemExit('GH_TOKEN is not set (workflows set it from OMEGAHIVE_INSTALLER_READ_TOKEN)')
     lines = gh(
         'graphql', '--paginate',
         '-f', 'owner=omega-flagship', '-f', 'name=omegahive-deploy',

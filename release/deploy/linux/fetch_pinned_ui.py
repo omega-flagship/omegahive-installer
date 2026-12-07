@@ -37,7 +37,7 @@ def require_tokens(environ):
     read_token = environ.get('GH_TOKEN', '')
     packages_token = environ.get('GHCR_TOKEN', '')
     if not read_token:
-        raise SystemExit('OMEGAHIVE_READ_TOKEN is not set')
+        raise SystemExit('GH_TOKEN is not set (workflows set it from OMEGAHIVE_INSTALLER_READ_TOKEN)')
     if not packages_token:
         raise SystemExit('OMEGAHIVE_PACKAGES_TOKEN is not set')
     return read_token, packages_token

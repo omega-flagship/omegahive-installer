@@ -148,5 +148,19 @@ class PackUi(unittest.TestCase):
             pack_kit_archives.pack_ui(dist, 'a' * 40, 'b' * 40, 'copied /app/dist from somewhere')
 
 
+class ReleaseId(unittest.TestCase):
+    def test_each_deploy_tag_gets_its_own_linux_release_id(self):
+        self.assertEqual(pack_kit_archives.release_id_for({'tag': 'pr-137'}), 'hive-pr-137')
+        self.assertEqual(pack_kit_archives.release_id_for({'tag': 'pr-9'}), 'hive-pr-9')
+        self.assertNotEqual(
+            pack_kit_archives.release_id_for({'tag': 'pr-137'}),
+            pack_kit_archives.release_id_for({'tag': 'pr-138'}))
+
+    def test_a_pin_without_a_pr_tag_stops(self):
+        for pin in ({}, {'tag': 'preview'}, {'tag': 'pr-0'}, {'tag': 137}):
+            with self.subTest(pin=pin), self.assertRaises(SystemExit):
+                pack_kit_archives.release_id_for(pin)
+
+
 if __name__ == '__main__':
     unittest.main()
