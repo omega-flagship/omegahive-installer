@@ -243,8 +243,11 @@ jobs:
           core=$(sudo -iu "$HIVE_USER" bash -c 'find "$HOME/.local/share/omegahive/releases" -path "*/scripts/setup_core.py" | head -1')
           test -n "$core"
           sudo -iu "$HIVE_USER" /usr/bin/python3 "$core" --verify
-          created=$(curl -s -o /tmp/agent.json -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/agents" \
-            -H "Authorization: Bearer $tok" -H "Host: 127.0.0.1:$port" -H 'Content-Type: application/json' \
+          # Hive listens on 8700; $port is the browser/SSH-forward port from `omegahive open`.
+          # Session mutations need Origin (same as the exchange above).
+          created=$(curl -s -o /tmp/agent.json -w '%{http_code}' -X POST http://127.0.0.1:8700/api/agents \
+            -H "Authorization: Bearer $tok" -H "Host: 127.0.0.1:$port" \
+            -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
             --data '{"name":"First mind","kind":"omega"}')
           echo "create mind HTTP $created"
           test "$created" = 200

@@ -148,7 +148,10 @@ jobs:
         run: |
           ls -l
           test "$(ls *.tar.gz *.whl | wc -l)" = 4
-          for f in *.sha256; do sha256sum -c "$f"; done
+          for f in *.tar.gz *.whl; do
+            test -f "$f.sha256"
+            sha256sum -c "$f.sha256"
+          done
 
       - name: Publish the runtime release
         env:
