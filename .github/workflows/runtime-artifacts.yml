@@ -1,15 +1,13 @@
 # The prebuilt SWI-Prolog bundle and janus-swi wheel the Mac and Windows zips carry.
 #
 # One release of this repository per set of runtime build inputs, named
-# runtime-swipl-<version>-<key>. The key is a hash of the hive's two bundle build
-# scripts, their six locks, and the MICROMAMBA_, SWIPL_ and JANUS_SWI_ lines of its
-# pins.sh (desktop_inputs.py key). A release that already exists is not rebuilt.
+# runtime-swipl-<version>-<key> (release/deploy/linux/desktop_inputs.py). A release
+# that already exists is not rebuilt. macOS 15 builds the Apple Silicon files;
+# Ubuntu 22.04 builds the Linux x86_64 files. A pull request uploads an artifact
+# and does not publish.
 #
-# The Mac files are built on macos-15 (Apple Silicon) by install/macos/build-swipl-bundle.sh,
-# the Linux x86_64 files on ubuntu-22.04 by install/macos/build-swipl-bundle-linux.sh.
-# A pull request builds both and uploads them as an artifact. Only workflow_dispatch
-# publishes. The dialog asks for the same pr-<number> as "Create the omega hive installers".
-# OMEGAHIVE_INSTALLER_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
+# When to dispatch this, and with which pr-<n>, is README.md section 3.
+# The token this file reads is README.md section 5. This file does not create it.
 name: Build the prebuilt SWI-Prolog and janus
 
 on:

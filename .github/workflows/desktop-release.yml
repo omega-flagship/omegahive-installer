@@ -1,31 +1,9 @@
 # One desktop release: the Mac zip, the Windows zip, and omegahive-linux.sh.
 #
 # workflow_dispatch only. The Actions button is "Create the omega hive installers".
-# The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
-# main. There is no latest or previous: this repository has no live installer to
-# roll back, and previous was only the prior tag in a list. The Linux install on Ubuntu 22.04
-# and the Mac zip's install on macOS 15 run before any tag or release exists. If either fails,
-# this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows zip is
-# not installed here; its payload is the Linux x86_64 one.
-#
-# The UI in all three files is /app/dist copied from the image in that tag's
-# pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
-# token when one is already available to this repository. This file does not
-# create that token. OMEGAHIVE_INSTALLER_READ_TOKEN, a fine-grained token owned by
-# omega-flagship with Contents read-only, must read omegahive, omegahive-deploy,
-# omegahive-ui, and omegadesign-app (Create, a private repository).
-# OMEGAHIVE_PACKAGES_TOKEN is the only credential sent to ghcr.io to pull
-# ghcr.io/omega-flagship/omegahive-ui: a classic token with read:packages alone,
-# since ghcr.io takes no fine-grained token and docker login needs its user. This
-# file does not create that token either.
-# Create is the omegadesign-app commit named by the same pins.
-# The hive's public submodules are fetched afterwards, without that token.
-# The zips use the test update channel.
-# The Mac and Windows zips also carry what the pinned hive's installer reads beside
-# itself: the Omega core bundle made from the hive's submodules, the prebuilt
-# SWI-Prolog and janus from the runtime release that runtime-artifacts.yml builds,
-# and Code and Tools from the release desktop-carried.json names. A missing file or
-# a wrong sha256 stops the run before any zip is packed.
+# How to cut a release, including the steps that apply only before the first
+# publish, is README.md sections 2 and 3. The tokens this file reads are
+# README.md section 5. This file does not create them.
 name: Create the omega hive installers
 
 on:
