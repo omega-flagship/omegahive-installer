@@ -19,8 +19,8 @@ from urllib.parse import urlsplit
 import zipfile
 
 FINAL_RELEASE_BOUND = True
-INPUTS_BYTES = 2201
-INPUTS_SHA256 = '9e461facaf1054acf24159a41e24d24dc55954313b8b3e4d55c1acc1d31011a5'
+INPUTS_BYTES = 2195
+INPUTS_SHA256 = '833f58a80a28a3c5ac5ae296d6476d9d568d70e442fc97d3d8bd02839d0ae69d'
 # The reviewed subject. The October branch name is not a second pin: the manifest's branch must equal this one.
 BOUND_BRANCH = 'main'
 # Test files at the bound hive commit name the macOS home prefix on purpose. Every other public file still refuses it.
