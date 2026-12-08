@@ -1,4 +1,4 @@
-# One desktop release: the Mac zip, the Windows zip, and omegahive-linux.sh.
+# One desktop release: omegahive-mac.zip, omegahive-windows.zip, and omegahive-linux.sh.
 #
 # workflow_dispatch only. The Actions button is "Create the omega hive installers".
 # The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
@@ -6,7 +6,17 @@
 # roll back, and previous was only the prior tag in a list. The Linux install on Ubuntu 22.04
 # and the Mac zip's install on macOS 15 run before any tag or release exists. If either fails,
 # this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows zip is
-# not installed here; its payload is the Linux x86_64 one.
+# not installed here; its payload is the very tarball omegahive-linux.sh carries.
+#
+# The three files come from the pinned hive's install/make-release.sh, from one payload: the
+# hive's code with its UI, and every release-bound file listed in its payload-manifest.json,
+# which the installer checks before any step (omega-flagship/omegahive#844). Those files are
+# the Omega core and Iter bundles made from the hive's core-dependency.json, PeTTa at the
+# hive's pin, Create built from the deploy pin's omegadesign-app commit, the prebuilt
+# SWI-Prolog and janus from the runtime release runtime-artifacts.yml builds, and Code and
+# Tools from the release desktop-carried.json names. The versions are the hive's own
+# install/macos/pins.sh: a deploy pin that asks for another runtime, Tools, or Create stops
+# the run, and a hive commit that pins them is the fix. Nothing is edited after the build.
 #
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
@@ -18,14 +28,10 @@
 # ghcr.io/omega-flagship/omegahive-ui: a classic token with read:packages alone,
 # since ghcr.io takes no fine-grained token and docker login needs its user. This
 # file does not create that token either.
-# Create is the omegadesign-app commit named by the same pins.
 # The hive's public submodules are fetched afterwards, without that token.
-# The zips use the test update channel.
-# The Mac and Windows zips also carry what the pinned hive's installer reads beside
-# itself: the Omega core bundle made from the hive's submodules, the prebuilt
-# SWI-Prolog and janus from the runtime release that runtime-artifacts.yml builds,
-# and Code and Tools from the release desktop-carried.json names. A missing file or
-# a wrong sha256 stops the run before any zip is packed.
+# The builds use the test update channel.
+# The Windows zip pins the Ubuntu WSL image that WSL's DistributionInfo.json lists when the build runs
+# (WSL_IMAGE=manifest, omega-flagship/omegahive#865); its installer takes no other.
 name: Create the omega hive installers
 
 on:
@@ -120,15 +126,12 @@ jobs:
           python3 release/deploy/linux/fetch_pinned_ui.py \
             --pins /tmp/pins.json --dest "$RUNNER_TEMP/ui-dist" --out "$RUNNER_TEMP/ui-source.json"
 
-      - name: Pack the Linux kit archives for this deploy
+      - name: Create at the deploy pin
         run: |
           python3 release/deploy/linux/pack_kit_archives.py \
             --hive hive-src --deploy-pins /tmp/pins.json --design-src design-src \
             --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json" \
             --create-stamp "$RUNNER_TEMP/create.json"
-          test -f release/deploy/linux/kit-inputs/source.tar.gz
-          test -f release/deploy/linux/kit-inputs/omegadesign.zip
-          test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
 
       - name: Runtime release for the hive's SWI-Prolog pins
         id: runtime
@@ -150,79 +153,86 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 release/deploy/linux/desktop_inputs.py carried --dest "$RUNNER_TEMP/carried"
 
-      - name: Mac and Windows zips
+      - name: The deploy pin asks for what the hive pins
+        run: |
+          python3 release/deploy/linux/desktop_inputs.py check-pins --hive hive-src \
+            --deploy /tmp/pins.json --create "$RUNNER_TEMP/create.json"
+
+      - name: One payload
+        run: |
+          VERSION_NAME=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/create.json"))["version"])')
+          cp release/deploy/linux/kit-inputs/omegadesign.zip "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip"
+          python3 - "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          meta = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'create.json').read_text())
+          if hashlib.sha256(path.read_bytes()).hexdigest() != meta['sha256']:
+              sys.exit(f'{path.name} does not match the sha256 the Create build recorded')
+          pathlib.Path(str(path) + '.sha256').write_text(f"{meta['sha256']}  {path.name}\n")
+          PY
+          python3 release/deploy/linux/desktop_inputs.py payload --hive hive-src \
+            --runtime "$RUNNER_TEMP/runtime" --carried "$RUNNER_TEMP/carried" \
+            --create "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip" --out "$RUNNER_TEMP/payload"
+
+      - name: The three files from the one payload
         working-directory: hive-src
         env:
           UI_DIST_DIR: ${{ runner.temp }}/ui-dist
           UPDATE_CHANNEL: test
           UPDATE_PUBKEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-          VERSION: ${{ steps.deploy.outputs.number }}
+          RELEASE_NAME: mac-hive-v${{ steps.deploy.outputs.number }}
+          PAYLOAD_COMPLETE: '1'
+          WSL_IMAGE: manifest
         run: |
           # This public key is the desktop-build test stamp. Nobody signs updates with it,
           # so these builds do not receive a signed update.
-          python3 - <<'PY'
-          import json, os, pathlib, shutil
-          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
-          meta = json.loads((temp / 'create.json').read_text())
-          src = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'release/deploy/linux/kit-inputs/omegadesign.zip'
-          dest = temp / f"omegadesign-{meta['version']}.zip"
-          shutil.copyfile(src, dest)
-          (pathlib.Path(str(dest) + '.sha256')).write_text(f"{meta['sha256']}  {dest.name}\n")
-          (temp / 'create.json').write_text(json.dumps(meta) + '\n')
-          PY
-          VERSION_NAME=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/create.json"))["version"])')
-          python3 "$GITHUB_WORKSPACE/release/deploy/linux/desktop_inputs.py" gather --hive "$GITHUB_WORKSPACE/hive-src" \
-            --runtime "$RUNNER_TEMP/runtime" --carried "$RUNNER_TEMP/carried" \
-            --create "$RUNNER_TEMP/omegadesign-$VERSION_NAME.zip" --out "$RUNNER_TEMP/prebuilt"
-          mapfile -t MAC < "$RUNNER_TEMP/prebuilt/mac.list"
-          mapfile -t WIN < "$RUNNER_TEMP/prebuilt/win.list"
-          RELEASE_NAME="mac-hive-v$VERSION" \
-            sh install/macos/make-mac-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/mac-hive.zip" "${MAC[@]}"
-          UI_DIST_ZIP="$RUNNER_TEMP/mac-hive.zip" RELEASE_NAME="win-hive-v$VERSION" UPDATE_CHANNEL=test \
-            sh install/windows/make-windows-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/win-hive.zip" "${WIN[@]}"
-          python3 "$GITHUB_WORKSPACE/release/deploy/linux/stamp_desktop.py" \
-            --create "$RUNNER_TEMP/create.json" \
-            --swipl "${{ steps.deploy.outputs.swipl }}" \
-            --petta "${{ steps.deploy.outputs.petta }}" \
-            --janus "${{ steps.deploy.outputs.janus }}" \
-            --mac "$RUNNER_TEMP/mac-hive.zip" --win "$RUNNER_TEMP/win-hive.zip"
+          mapfile -t FILES < "$RUNNER_TEMP/payload/payload.list"
+          sh install/make-release.sh "$GITHUB_WORKSPACE/hive-src" HEAD "$RUNNER_TEMP/desktop" \
+            --platform mac,windows,linux "${FILES[@]}"
+          D="$RUNNER_TEMP/desktop"
+          python3 "$GITHUB_WORKSPACE/release/deploy/linux/desktop_inputs.py" same-payload \
+            --mac "$D/omegahive-mac.zip" --windows "$D/omegahive-windows.zip" --linux "$D/omegahive-linux.sh"
+          (cd "$D" && sha256sum omegahive-mac.zip omegahive-windows.zip omegahive-linux.sh > SHA256SUMS && cat SHA256SUMS)
+          cp "$RUNNER_TEMP/ui-source.json" "$D/"
 
-      - name: Seal omegahive-linux.sh
-        env:
-          OMEGAHIVE_DEPLOY_COMMIT: ${{ steps.deploy.outputs.commit }}
-        run: |
-          rm -rf release/deploy/linux/kit-output
-          python3 -I -B -S release/deploy/linux/build_kit.py --build-reviewed-kit
-          test -f release/deploy/linux/kit-output/omegahive-linux.sh
-
-      - name: Install the sealed script on a fresh Ubuntu user
+      - name: Install omegahive-linux.sh on a fresh Ubuntu user
         env:
           HIVE_USER: hiveowner
         run: |
+          # No sudo for the person: the installer needs none. Lingering gives the user its own systemd
+          # manager, as a desktop login does, for the hive's unit and Create's Code service.
           sudo useradd --create-home --shell /bin/bash "$HIVE_USER"
-          printf '%s ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake ninja-build pkg-config libssl-dev libgmp-dev libedit-dev libpcre2-dev libyaml-dev zlib1g-dev libarchive-dev sqlite3 xz-utils acl util-linux dbus-user-session xdg-utils procps, /usr/bin/loginctl enable-linger %s\n' "$HIVE_USER" "$HIVE_USER" | sudo tee /etc/sudoers.d/90-omegahive-ci >/dev/null
-          printf 'Defaults!/usr/bin/apt-get env_keep += "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l"\n' | sudo tee -a /etc/sudoers.d/90-omegahive-ci >/dev/null
-          sudo chmod 0440 /etc/sudoers.d/90-omegahive-ci
-          sudo visudo -cf /etc/sudoers.d/90-omegahive-ci
-          sudo install -o "$HIVE_USER" -m 0700 release/deploy/linux/kit-output/omegahive-linux.sh "/home/$HIVE_USER/omegahive-linux.sh"
+          sudo loginctl enable-linger "$HIVE_USER"
+          U=$(id -u "$HIVE_USER")
+          for _ in $(seq 30); do [ -S "/run/user/$U/bus" ] && break; sleep 1; done
+          sudo install -o "$HIVE_USER" -m 0700 "$RUNNER_TEMP/desktop/omegahive-linux.sh" "/home/$HIVE_USER/omegahive-linux.sh"
+          as_user() { sudo -iu "$HIVE_USER" env XDG_RUNTIME_DIR="/run/user/$U" "$@"; }
           set +e
-          sudo -iu "$HIVE_USER" bash -c 'script -qec "sh ~/omegahive-linux.sh" /dev/null' > /tmp/install.out 2>&1
+          as_user script -qec "sh /home/$HIVE_USER/omegahive-linux.sh" /dev/null < /dev/null > /tmp/install.out 2>&1
           code=$?
           set -e
           sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g' /tmp/install.out
           echo "install exit $code"
           if [ "$code" -ne 0 ]; then
+            as_user tail -n 60 "/home/$HIVE_USER/OmegaHive/logs/install.log" 2>/dev/null \
+              | sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g' || true
             echo "Linux install failed. No release will be created."
             exit "$code"
           fi
-          U=$(id -u "$HIVE_USER")
-          sudo -iu "$HIVE_USER" env XDG_RUNTIME_DIR=/run/user/$U "/home/$HIVE_USER/.local/bin/omegahive" status --json
-          out=$(sudo -iu "$HIVE_USER" env XDG_RUNTIME_DIR=/run/user/$U "/home/$HIVE_USER/.local/bin/omegahive" open)
-          link=$(printf '%s\n' "$out" | grep -o 'http://127.0.0.1:[0-9]*/local-signin#[A-Za-z0-9_-]\{43\}' | head -1)
+          OH="/home/$HIVE_USER/OmegaHive"
+          as_user cat "$OH/installed"
+          as_user grep -q '^studio=' "$OH/installed"
+          as_user grep -q '^tools=' "$OH/installed"
+          as_user test -f "$OH/code/config.json"
+          as_user systemctl --user is-active omegacode.service
+          as_user bash "$OH/app/install/macos/omegahive.sh" status | tee /tmp/status.out
+          grep -q '^running on ' /tmp/status.out
+          as_user bash -c "cd '$OH/app' && PATH='$OH/toolchain/envs/hive/bin:/usr/bin:/bin' OMEGACLAW_RUNTIME_CACHE='$OH/cache/omega-runtime' '$OH/venv/bin/python' -I scripts/setup_core.py --verify"
+          link=$(as_user bash "$OH/app/install/macos/omegahive.sh" signin-url | grep -o 'http://127.0.0.1:[0-9]*/local-signin#[A-Za-z0-9_-]\{43\}' | head -1)
           code=${link##*#}
           echo "::add-mask::$code"
-          printf '%s\n' "$out" | sed -E 's#(local-signin)\#[A-Za-z0-9_-]{43}#\1\#<redacted>#g'
           port=$(printf '%s' "$link" | sed -E 's#http://127.0.0.1:([0-9]+)/.*#\1#')
+          # Hive listens on 8700; $port is the browser/SSH-forward port from the sign-in link.
           status=$(curl -s -o /tmp/exchange.json -w '%{http_code}' -X POST http://127.0.0.1:8700/api/auth/local/exchange \
             -H "Host: 127.0.0.1:$port" -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
             --data "{\"code\":\"$code\"}" -c /tmp/cookies)
@@ -240,11 +250,6 @@ jobs:
           me=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies "${auth[@]}" -H "Host: 127.0.0.1:$port" http://127.0.0.1:8700/api/auth/me)
           echo "signed-in /api/auth/me HTTP $me"
           test "$me" = 200
-          core=$(sudo -iu "$HIVE_USER" bash -c 'find "$HOME/.local/share/omegahive/releases" -path "*/scripts/setup_core.py" | head -1')
-          test -n "$core"
-          sudo -iu "$HIVE_USER" /usr/bin/python3 "$core" --verify
-          # Hive listens on 8700; $port is the browser/SSH-forward port from `omegahive open`.
-          # Session mutations need Origin (same as the exchange above).
           created=$(curl -s -o /tmp/agent.json -w '%{http_code}' -X POST http://127.0.0.1:8700/api/agents \
             -H "Authorization: Bearer $tok" -H "Host: 127.0.0.1:$port" \
             -H "Origin: http://127.0.0.1:$port" -H 'Content-Type: application/json' \
@@ -252,13 +257,6 @@ jobs:
           echo "create mind HTTP $created"
           test "$created" = 200
           python3 -c 'import json,sys; body=json.load(open("/tmp/agent.json")); sys.exit(0 if body.get("id") else 1)'
-
-      - name: Keep the three files for the macOS install and the release
-        run: |
-          mkdir -p "$RUNNER_TEMP/desktop"
-          cp "$RUNNER_TEMP/mac-hive.zip" "$RUNNER_TEMP/win-hive.zip" "$RUNNER_TEMP/ui-source.json" \
-            release/deploy/linux/kit-output/omegahive-linux.sh release/deploy/linux/kit-output/omegahive-linux.sh.sha256 \
-            "$RUNNER_TEMP/desktop/"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -280,7 +278,7 @@ jobs:
         run: |
           mkdir -p "$HOME/Downloads"
           cd "$HOME/Downloads"
-          ditto -x -k "$RUNNER_TEMP/desktop/mac-hive.zip" .
+          ditto -x -k "$RUNNER_TEMP/desktop/omegahive-mac.zip" .
           dir=$(ls -d "Omega Hive"*)
           set +e
           "./$dir/Install Omega.command" < /dev/null > /tmp/mac-install.out 2>&1
@@ -297,13 +295,15 @@ jobs:
       - name: The hive runs, signs in once, and carries its core, Create, Code, and Tools
         run: |
           OH="$HOME/OmegaHive"
+          grep -q "All [0-9]* of this release's files match its manifest" /tmp/mac-install.out
           cat "$OH/installed"
           grep -q '^studio=' "$OH/installed"
           grep -q '^tools=' "$OH/installed"
           test -f "$OH/code/config.json"
           bash "$OH/app/install/macos/omegahive.sh" status | tee /tmp/status.out
           grep -q '^running on ' /tmp/status.out
-          (cd "$OH/app" && PATH="$OH/toolchain/envs/hive/bin:/usr/bin:/bin" "$OH/venv/bin/python" -I scripts/setup_core.py --verify)
+          (cd "$OH/app" && PATH="$OH/toolchain/envs/hive/bin:/usr/bin:/bin" OMEGACLAW_RUNTIME_CACHE="$OH/cache/omega-runtime" \
+            "$OH/venv/bin/python" -I scripts/setup_core.py --verify)
           link=$(bash "$OH/app/install/macos/omegahive.sh" signin-url | grep -o 'http://127.0.0.1:[0-9]*/local-signin#[A-Za-z0-9_-]\{43\}' | head -1)
           code=${link##*#}
           echo "::add-mask::$code"
@@ -341,11 +341,11 @@ jobs:
           D="$RUNNER_TEMP/desktop"
           UI_IMAGE=$(python3 -c "import json,os; print(json.load(open(os.environ['RUNNER_TEMP']+'/desktop/ui-source.json'))['image'])")
           gh release create "desktop-$DEPLOY_TAG" \
-            "$D/mac-hive.zip" \
-            "$D/win-hive.zip" \
+            "$D/omegahive-mac.zip" \
+            "$D/omegahive-windows.zip" \
             "$D/omegahive-linux.sh" \
-            "$D/omegahive-linux.sh.sha256" \
+            "$D/SHA256SUMS" \
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "Omega Hive $DEPLOY_TAG" \
-            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind, and after the Mac zip installed on macOS 15 and signed in once."
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}, built from one payload that each installer checks against its manifest before any step. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after omegahive-linux.sh installed for a fresh Ubuntu 22.04 user, signed in once, and made one mind, and after the Mac zip installed on macOS 15 and signed in once."
