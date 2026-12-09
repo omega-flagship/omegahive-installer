@@ -6,13 +6,15 @@
 # pins.sh (desktop_inputs.py key). A release that already exists is not rebuilt.
 #
 # The macOS arm64 build (install/macos/build-swipl-bundle.sh on macos-15) is paused until
-# an owned Mac runner exists. The Linux x86_64 files are built on ubuntu-22.04 by
-# install/macos/build-swipl-bundle-linux.sh. A runtime release needs both platforms, so
-# a dispatch for a key with no release stops in the key job, before any build, while the
-# Mac row is absent. The release already published stays. The key job's platform list is
-# the build matrix, and restoring the Mac build is one row in it.
-# A pull request builds the Linux files and uploads them as an artifact. Only
-# workflow_dispatch publishes, and only when both platform files are present.
+# an owned Mac runner exists. The Linux x86_64 build is paused too: the build job has
+# if: false, so a pull request and a dispatch do not build and do not publish. The release
+# already published stays. The key job still runs. A dispatch for a key with no release
+# stops there, before any build, while the Mac row is absent. Restoring the Linux build
+# is replacing if: false with:
+#   if: needs.key.outputs.exists != 'true' || github.event_name == 'pull_request'
+# Restoring the Mac build is one row in the key job's platform list.
+# When restored, a pull request builds the Linux files and uploads them as an artifact.
+# Only workflow_dispatch publishes, and only when both platform files are present.
 # The dialog asks for the same pr-<number> as "Create the omega hive installers".
 # OMEGAHIVE_INSTALLER_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
 name: Build the prebuilt SWI-Prolog and janus
@@ -115,7 +117,9 @@ jobs:
 
   build:
     needs: key
-    if: needs.key.outputs.exists != 'true' || github.event_name == 'pull_request'
+    # Paused. if: false never asks GitHub for a runner.
+    # Restore with: if: needs.key.outputs.exists != 'true' || github.event_name == 'pull_request'
+    if: false
     strategy:
       fail-fast: true
       matrix:
