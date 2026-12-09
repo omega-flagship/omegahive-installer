@@ -3,10 +3,12 @@
 # workflow_dispatch only. The Actions button is "Create the omega hive installers".
 # The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
 # main. There is no latest or previous: this repository has no live installer to
-# roll back, and previous was only the prior tag in a list. The Linux install on Ubuntu 22.04
-# and the Mac zip's install on macOS 15 run before any tag or release exists. If either fails,
-# this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows zip is
-# not installed here; its payload is the Linux x86_64 one.
+# roll back, and previous was only the prior tag in a list. Linux jobs run on the owned
+# runner (self-hosted, omega-universe). The Linux install runs before any tag or release
+# exists. The Mac zip's install is paused until an owned Mac runner exists, and a skipped
+# Mac install does not block publishing. If the Linux install fails, this workflow stops
+# and publishes nothing. No runner here runs WSL2, so the Windows zip is not installed;
+# its payload is the Linux x86_64 one.
 #
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
@@ -46,7 +48,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: [self-hosted, omega-universe]
     timeout-minutes: 150
     outputs:
       tag: ${{ steps.deploy.outputs.tag }}
@@ -267,6 +269,9 @@ jobs:
           if-no-files-found: error
 
   mac-install:
+    # Paused until an owned Mac runner exists. if: false never asks GitHub for macos-15.
+    # Delete this if to run the steps below again.
+    if: false
     needs: build
     runs-on: macos-15
     timeout-minutes: 90
@@ -315,7 +320,11 @@ jobs:
 
   release:
     needs: [build, mac-install]
-    runs-on: ubuntu-22.04
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success' &&
+      (needs.mac-install.result == 'success' || needs.mac-install.result == 'skipped')
+    runs-on: [self-hosted, omega-universe]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -348,4 +357,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "Omega Hive $DEPLOY_TAG" \
-            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind, and after the Mac zip installed on macOS 15 and signed in once."
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published after the Linux install, a one-time sign-in, and one mind, on the owned Linux runner. The Mac zip was not installed: the macOS runner is paused until an owned Mac runner exists."
