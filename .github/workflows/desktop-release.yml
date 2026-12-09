@@ -4,9 +4,10 @@
 # The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
 # main. There is no latest or previous: this repository has no live installer to
 # roll back, and previous was only the prior tag in a list. The Linux install on Ubuntu 22.04
-# and the Mac zip's install on macOS 15 run before any tag or release exists. If either fails,
-# this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows zip is
-# not installed here; its payload is the Linux x86_64 one.
+# runs before any tag or release exists. The Mac zip's install is paused until an owned Mac
+# runner exists, and a skipped Mac install does not block publishing. If the Linux install
+# fails, this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows
+# zip is not installed here; its payload is the Linux x86_64 one.
 #
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
@@ -267,6 +268,9 @@ jobs:
           if-no-files-found: error
 
   mac-install:
+    # Paused until an owned Mac runner exists. if: false never asks GitHub for macos-15.
+    # Delete this if to run the steps below again. The release notes follow this job's result.
+    if: false
     needs: build
     runs-on: macos-15
     timeout-minutes: 90
@@ -315,6 +319,10 @@ jobs:
 
   release:
     needs: [build, mac-install]
+    if: >-
+      !cancelled() &&
+      needs.build.result == 'success' &&
+      (needs.mac-install.result == 'success' || needs.mac-install.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -331,6 +339,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_TAG: ${{ needs.build.outputs.tag }}
+          MAC_INSTALL_RESULT: ${{ needs.mac-install.result }}
         run: |
           python3 - <<'PY'
           import json, sys
@@ -340,6 +349,11 @@ jobs:
           PY
           D="$RUNNER_TEMP/desktop"
           UI_IMAGE=$(python3 -c "import json,os; print(json.load(open(os.environ['RUNNER_TEMP']+'/desktop/ui-source.json'))['image'])")
+          if [ "$MAC_INSTALL_RESULT" = "success" ]; then
+            gate="Published only after the Linux install, a one-time sign-in, and one mind, and after the Mac zip installed on macOS 15 and signed in once."
+          else
+            gate="Published after the Linux install, a one-time sign-in, and one mind. The Mac zip was not installed: the macOS runner is paused until an owned Mac runner exists."
+          fi
           gh release create "desktop-$DEPLOY_TAG" \
             "$D/mac-hive.zip" \
             "$D/win-hive.zip" \
@@ -348,4 +362,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --title "Omega Hive $DEPLOY_TAG" \
-            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. Published only after the Linux install, a one-time sign-in, and one mind, and after the Mac zip installed on macOS 15 and signed in once."
+            --notes "Mac zip, Windows zip, and omegahive-linux.sh from deploy ${DEPLOY_TAG}. The UI in all three is /app/dist copied from ${UI_IMAGE}. These builds do not receive a signed update: the update key is the desktop-build test stamp, and nobody signs with it. ${gate}"
