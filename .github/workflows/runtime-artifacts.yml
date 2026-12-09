@@ -8,8 +8,9 @@
 # The macOS arm64 build (install/macos/build-swipl-bundle.sh on macos-15) is paused until
 # an owned Mac runner exists. The Linux x86_64 files are built on ubuntu-22.04 by
 # install/macos/build-swipl-bundle-linux.sh. A runtime release needs both platforms, so
-# this workflow does not publish while the Mac files are absent. The release already
-# published stays. Restoring the Mac build is one matrix row.
+# a dispatch for a key with no release stops in the key job, before any build, while the
+# Mac row is absent. The release already published stays. The key job's platform list is
+# the build matrix, and restoring the Mac build is one row in it.
 # A pull request builds the Linux files and uploads them as an artifact. Only
 # workflow_dispatch publishes, and only when both platform files are present.
 # The dialog asks for the same pr-<number> as "Create the omega hive installers".
@@ -43,6 +44,7 @@ jobs:
       commit: ${{ steps.deploy.outputs.commit }}
       runtime_tag: ${{ steps.key.outputs.runtime_tag }}
       exists: ${{ steps.exists.outputs.exists }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,20 +97,29 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Platforms to build
+        id: platforms
+        env:
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && steps.exists.outputs.exists != 'true' }}
+        run: |
+          # Restore the Mac build by adding this row back to the list:
+          #   {"runner": "macos-15", "script": "build-swipl-bundle.sh", "name": "macos-arm64"},
+          platforms='[
+            {"runner": "ubuntu-22.04", "script": "build-swipl-bundle-linux.sh", "name": "linux-x86_64"}
+          ]'
+          echo "platforms=$(printf '%s' "$platforms" | jq -c .)" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ] && ! printf '%s' "$platforms" | jq -e 'any(.name == "macos-arm64")' >/dev/null; then
+            echo "The macOS arm64 bundle cannot be built. The macOS runner is paused until an owned Mac runner exists. Nothing was built and no runtime release was created."
+            exit 1
+          fi
+
   build:
     needs: key
     if: needs.key.outputs.exists != 'true' || github.event_name == 'pull_request'
     strategy:
       fail-fast: true
       matrix:
-        include:
-          # Restore the Mac build by adding this row back:
-          #   - runner: macos-15
-          #     script: build-swipl-bundle.sh
-          #     name: macos-arm64
-          - runner: ubuntu-22.04
-            script: build-swipl-bundle-linux.sh
-            name: linux-x86_64
+        include: ${{ fromJSON(needs.key.outputs.platforms) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     steps:
