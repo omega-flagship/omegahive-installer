@@ -43,6 +43,8 @@ SCRIPT_CAP = 96 * 1024**2
 UI_CAP = 32 * 1024**2
 UI_TAR_CAP = UI_CAP + 8 * 1024**2
 ROOTS = {'fastapi', 'uvicorn', 'httpx', 'websockets', 'pytest', 'pillow'}
+# The app packages a kit carries, the same pair install.py's APPS requires: Studio (Create) and the Tools app.
+APPS = ('omegadesign', 'omega-tools')
 TEXT_SUFFIXES = {'.py', '.sh', '.md', '.txt', '.json', '.yaml', '.yml', '.toml',
                  '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.html', '.htm',
                  '.css', '.svg', '.metta'}
@@ -489,8 +491,9 @@ def references(release):
                     and type(item.get('bytes')) is int and 0 < item['bytes'] <= 512 * 1024**2
                     and type(item.get('sha256')) is str and re.fullmatch('[a-f0-9]{64}', item['sha256']),
                     'public_runtime_pin_required')
-    require(type(release.get('apps')) is list and len(release['apps']) == 1
-            and {item['id'] for item in release['apps']} == {'omegadesign'}, 'create_app_required')
+    # Studio (Create) and the Tools app, the two packages install.py requires (APPS there).
+    require(type(release.get('apps')) is list and len(release['apps']) == len(APPS)
+            and {item['id'] for item in release['apps']} == set(APPS), 'create_and_tools_apps_required')
     for item in release['apps']:
         require(type(item.get('digest')) is str and re.fullmatch('sha256:[a-f0-9]{64}', item['digest']),
                 'program_digest_required')

@@ -33,6 +33,8 @@ import zipfile
 
 P = pathlib.Path
 CORE_ROOTS = {"fastapi", "uvicorn", "httpx", "websockets", "pytest", "pillow"}
+# The app packages every Linux release carries: Studio, shown as Create, and the Tools app (pinned like the Mac's).
+APPS = ("omegadesign", "omega-tools")
 APT = ("ca-certificates", "curl", "git", "build-essential", "cmake", "ninja-build",
        "pkg-config", "libssl-dev", "libgmp-dev", "libedit-dev", "libpcre2-dev",
        "libyaml-dev", "zlib1g-dev", "libarchive-dev", "sqlite3", "xz-utils", "acl", "util-linux",
@@ -175,8 +177,9 @@ def validate_catalogue(value):
              and type(item["sha256"]) is str and re.fullmatch("[a-f0-9]{64}", item["sha256"]),
              "The prebuilt UI archive or manifest is not checksum-pinned.")
         relative(item["path"])
-    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"]} == {"omegadesign"}
-         and len(value["apps"]) == 1, "The reviewed Create package is required.")
+    # Studio (Create) and the Tools app, as the Mac and Windows releases carry them (omega-flagship/omegahive#899).
+    need(type(value["apps"]) is list and {x.get("id") for x in value["apps"] if type(x) is dict} == set(APPS)
+         and len(value["apps"]) == len(APPS), "The reviewed Create and Tools packages are required.")
     for app in value["apps"]:
         need(type(app) is dict and type(app.get("digest")) is str
              and re.fullmatch("sha256:[a-f0-9]{64}", app["digest"])
@@ -268,6 +271,22 @@ def strip_inherited_acl(path):
         except OSError as error:
             need(error.errno in (errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP, getattr(errno, "ENOATTR", errno.ENODATA)),
                  "An OmegaHive folder's sharing settings could not be made private.")
+
+
+def tighten_own_folder(path, home):
+    """Clear group/other write on a folder of this user's own home that the user owns, so a fresh desktop account
+    (whose ~/.local or ~/.config/systemd a distribution created 0775) needs no manual chmod. Anything else, a link, a
+    folder another account owns or one outside the home, is left for plain() to refuse as before."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or not info.st_mode & 0o022 or path.parent.resolve() != path.parent or not path.parent.is_relative_to(home)):
+        return False
+    os.chmod(path, stat.S_IMODE(info.st_mode) & ~0o022)
+    print("Made " + str(path) + " writable only by you (it was writable by other accounts).", flush=True)
+    return True
 
 
 def private_dir(path):
@@ -1013,7 +1032,7 @@ class Installer:
         # Check existing launch/service ancestors before creating progress or using sudo.
         for name in (".local", ".local/bin", ".local/share", ".config", ".config/systemd", ".config/systemd/user"):
             path = self.home / name
-            if present(path): plain(path, directory=True)
+            if present(path): tighten_own_folder(path, self.home); plain(path, directory=True)
         arch = preflight(self.home, self.catalogue["min_free_bytes"])
         print("Checking your computer… ✓", flush=True)
         for path in [self.home / ".local", self.home / ".local/share"]:

@@ -120,7 +120,8 @@ def release_fixture():
             'core_roots': sorted(kit.ROOTS), 'python_version': '3.12.1', 'uv_version': '1.0.0',
             'swipl_version': '9.0.0', 'petta_commit': 'e' * 40, 'ui_prebuilt': ui_spec(manifest_raw),
             'platforms': {'x86_64': platform, 'aarch64': copy.deepcopy(platform)},
-            'apps': [{'id': 'omegadesign', 'path': 'omegadesign.zip', 'digest': 'sha256:' + 'd' * 64}],
+            'apps': [{'id': 'omegadesign', 'path': 'omegadesign.zip', 'digest': 'sha256:' + 'd' * 64},
+                     {'id': 'omega-tools', 'path': 'omega-tools.zip', 'digest': 'sha256:' + 'd' * 64}],
             'bootstrap': {'helper': {'path': 'seed.py'}, 'seed': {'path': 'seed.json'}},
             'module_files': [], 'default_model': 'openrouter/example/model',
             'embedding_model': 'mock/hash', 'ssh_target': None}
@@ -211,6 +212,16 @@ class KitContract(unittest.TestCase):
         platform['python']['url'] = 'https://releases.astral.sh/runtime/archive.tar.gz?token=sample'
         with self.assertRaisesRegex(kit.Refused, 'public_runtime_pin_required'):
             kit.references(release)
+
+    def test_release_must_carry_create_and_tools(self):
+        release = release_fixture()
+        refs, _ = kit.references(release)
+        self.assertIn('omega-tools.zip', refs)
+        for keep in (['omegadesign'], ['omega-tools'], ['omegadesign', 'omega-tools', 'omegaassist']):
+            bad = copy.deepcopy(release)
+            bad['apps'] = [dict(release['apps'][0], id=name, path=name + '.zip') for name in keep]
+            with self.subTest(keep=keep), self.assertRaisesRegex(kit.Refused, 'create_and_tools_apps_required'):
+                kit.references(bad)
 
     def test_github_metadata_rejects_credentials_and_signed_urls(self):
         for url in ('http://github.com/a/b', 'https://token@github.com/a/b',
