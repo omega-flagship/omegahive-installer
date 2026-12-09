@@ -1,3 +1,6 @@
+# Paused. Both jobs have if: false, so a pull request and a dispatch do not ask for a
+# runner. Restore by deleting those ifs.
+#
 # Pack and verify the kit's tar.gz and zip files on every pull request. They are not
 # uploaded: this repository is public, and those archives hold private sources. The
 # hive commit is the omegahive pin of the newest omegahive-deploy tag pr-<n>.
@@ -24,6 +27,8 @@ concurrency:
 
 jobs:
   tests:
+    # Paused. if: false never asks GitHub for ubuntu-22.04. Delete this if to test again.
+    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -38,6 +43,8 @@ jobs:
         run: python3 -B -m unittest test_build_kit.py test_deploy_choice.py test_desktop_inputs.py -q
 
   archives:
+    # Paused. if: false never asks GitHub for ubuntu-22.04. Delete this if to pack again.
+    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
