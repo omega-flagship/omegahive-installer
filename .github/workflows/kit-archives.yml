@@ -1,5 +1,6 @@
-# Paused. Both jobs have if: false, so a pull request and a dispatch do not ask for a
-# runner. Restore by deleting those ifs.
+# The tests job runs the kit contract tests on every pull request. It is the only
+# unit-test run in this repository. The archives job is paused: it has if: false, so a
+# pull request and a dispatch do not pack. Restore it by deleting that if.
 #
 # Pack and verify the kit's tar.gz and zip files on every pull request. They are not
 # uploaded: this repository is public, and those archives hold private sources. The
@@ -27,8 +28,6 @@ concurrency:
 
 jobs:
   tests:
-    # Paused. if: false never asks GitHub for ubuntu-22.04. Delete this if to test again.
-    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
