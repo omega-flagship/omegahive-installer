@@ -3,11 +3,13 @@
 # workflow_dispatch only. The Actions button is "Create the omega hive installers".
 # The dialog asks for one pr-<number>. That tag's commit must be on omegahive-deploy
 # main. There is no latest or previous: this repository has no live installer to
-# roll back, and previous was only the prior tag in a list. The Linux install on Ubuntu 22.04
-# runs before any tag or release exists. The Mac zip's install is paused until an owned Mac
-# runner exists, and a skipped Mac install does not block publishing. If the Linux install
-# fails, this workflow stops and publishes nothing. No hosted runner runs WSL2, so the Windows
-# zip is not installed here; its payload is the Linux x86_64 one.
+# roll back, and previous was only the prior tag in a list. The Linux build and the Mac
+# install are paused, so a dispatch does not ask for a runner and publishes nothing.
+# Restore the Linux build by deleting if: false on the build job. When restored, the Linux
+# install on Ubuntu 22.04 runs before any tag or release exists, and if it fails this
+# workflow stops and publishes nothing. Restore the Mac install by deleting if: false on
+# mac-install. No hosted runner runs WSL2, so the Windows zip is not installed here; its
+# payload is the Linux x86_64 one.
 #
 # The UI in all three files is /app/dist copied from the image in that tag's
 # pins.json ui.image. It is not a rebuild of hive/ui. The checkout uses a read
@@ -47,6 +49,8 @@ concurrency:
 
 jobs:
   build:
+    # Paused. if: false never asks GitHub for ubuntu-22.04. Delete this if to build again.
+    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     outputs:
