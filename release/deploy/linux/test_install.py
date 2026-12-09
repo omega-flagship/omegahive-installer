@@ -829,9 +829,24 @@ class InstallerTests(unittest.TestCase):
             native.assert_not_called()
 
     def test_complete_r8_uninstall_retires_only_pinned_manager_and_allows_reinstall(self):
+        self.r8_uninstall_then_reinstall()
+
+    def test_r8_reinstall_passes_under_both_common_umasks(self):
+        # The installer makes its bin folder 0700 and its private_dir guard insists on that; the fixture made it with
+        # the runner's umask, so at 022 it was 0755 and the guard refused. Both umasks must pass.
+        for mask in (0o022, 0o077):
+            with self.subTest(umask=oct(mask)):
+                old = os.umask(mask)
+                try:
+                    self.r8_uninstall_then_reinstall()
+                finally:
+                    os.umask(old)
+
+    def r8_uninstall_then_reinstall(self):
         with tempfile.TemporaryDirectory() as name:
             home = Path(name); paths = installed_fixture(home)
-            manager = paths['root'] / 'bin/install.py'; manager.parent.mkdir(); manager.write_bytes(b'owned manager')
+            # Made as the installer makes it (begin_progress: binroot.mkdir(mode=0o700)), whatever the umask.
+            manager = paths['root'] / 'bin/install.py'; manager.parent.mkdir(mode=0o700); manager.write_bytes(b'owned manager')
             state = json.loads(paths['state'].read_text())
             state.update(schema='studio-linux-user-installation/2', manager_pin={
                 'bytes': len(b'owned manager'), 'sha256': hashlib.sha256(b'owned manager').hexdigest()})
