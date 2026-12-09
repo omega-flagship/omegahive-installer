@@ -5,10 +5,14 @@
 # scripts, their six locks, and the MICROMAMBA_, SWIPL_ and JANUS_SWI_ lines of its
 # pins.sh (desktop_inputs.py key). A release that already exists is not rebuilt.
 #
-# The Mac files are built on macos-15 (Apple Silicon) by install/macos/build-swipl-bundle.sh,
-# the Linux x86_64 files on ubuntu-22.04 by install/macos/build-swipl-bundle-linux.sh.
-# A pull request builds both and uploads them as an artifact. Only workflow_dispatch
-# publishes. The dialog asks for the same pr-<number> as "Create the omega hive installers".
+# The macOS arm64 build (install/macos/build-swipl-bundle.sh on macos-15) is paused until
+# an owned Mac runner exists. The Linux x86_64 files are built on ubuntu-22.04 by
+# install/macos/build-swipl-bundle-linux.sh. A runtime release needs both platforms, so
+# this workflow does not publish while the Mac files are absent. The release already
+# published stays. Restoring the Mac build is one matrix row.
+# A pull request builds the Linux files and uploads them as an artifact. Only
+# workflow_dispatch publishes, and only when both platform files are present.
+# The dialog asks for the same pr-<number> as "Create the omega hive installers".
 # OMEGAHIVE_INSTALLER_READ_TOKEN reads omegahive-deploy and omegahive. This file does not create it.
 name: Build the prebuilt SWI-Prolog and janus
 
@@ -98,9 +102,10 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - runner: macos-15
-            script: build-swipl-bundle.sh
-            name: macos-arm64
+          # Restore the Mac build by adding this row back:
+          #   - runner: macos-15
+          #     script: build-swipl-bundle.sh
+          #     name: macos-arm64
           - runner: ubuntu-22.04
             script: build-swipl-bundle-linux.sh
             name: linux-x86_64
@@ -147,6 +152,10 @@ jobs:
         working-directory: runtime
         run: |
           ls -l
+          if ! ls swipl-*-macos-arm64.tar.gz >/dev/null 2>&1; then
+            echo "The macOS arm64 bundle is not built. The macOS runner is paused until an owned Mac runner exists. No runtime release was created."
+            exit 1
+          fi
           test "$(ls *.tar.gz *.whl | wc -l)" = 4
           for f in *.tar.gz *.whl; do
             test -f "$f.sha256"
