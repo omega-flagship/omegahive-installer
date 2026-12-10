@@ -97,6 +97,98 @@ class PackCreate(unittest.TestCase):
         self.assertEqual(len(meta['lock_sha256']), 64)
 
 
+def tools_folder(version='0.6.1'):
+    root = Path(tempfile.mkdtemp())
+    (root / 'plugin.json').write_text(json.dumps({'id': 'omega-tools', 'version': version}))
+    (root / 'release-data.lock.json').write_text('{"synthetic": true}')
+    (root / 'program.py').write_text('x = 1\n')
+    (root / 'modules').mkdir()
+    (root / 'modules' / 'm.metta').write_text('(= (synthetic) 1)\n')
+    return root
+
+
+def deploy_pins(tools='5' * 40):
+    return {'repos': {'omega-tools': {'commit': tools, 'kind': 'plugin', 'dir': '.'}}}
+
+
+def pin_file(held):
+    path = Path(tempfile.mkdtemp()) / 'tools-pin.json'
+    path.write_text(json.dumps({'schema': 'omegahive-linux-tools-pin/1', 'held': held}))
+    return path
+
+
+class PackTools(unittest.TestCase):
+    def test_tools_zip_binds_the_release_lock_and_the_hive_digest(self):
+        root = tools_folder()
+        meta = pack_kit_archives.pack_app(root, root / 'out.zip', 'omega-tools', 'release-data.lock.json')
+        self.assertEqual(meta['prefix'], 'omega-tools-release/0.6.1/')
+        self.assertEqual(meta['lock_sha256'], pack_kit_archives.sha256(b'{"synthetic": true}'))
+        self.assertEqual(meta['digest'], pack_kit_archives.source_digest(root))
+        self.assertEqual({row['path'] for row in meta['files']},
+                         {'plugin.json', 'release-data.lock.json', 'program.py', 'modules/m.metta'})
+
+    def test_another_app_folder_refuses(self):
+        root = tools_folder()
+        with self.assertRaises(SystemExit):
+            pack_kit_archives.pack_app(root, root / 'out.zip', 'omegadesign', 'release-data.lock.json')
+
+    def test_unheld_tools_follow_the_deploy_pin(self):
+        path = pin_file(None)
+        self.assertEqual(pack_kit_archives.tools_choice(deploy_pins(), '5' * 40, path),
+                         {'commit': '5' * 40, 'held': False})
+        with self.assertRaises(SystemExit):
+            pack_kit_archives.tools_choice(deploy_pins(), '6' * 40, path)
+        self.assertEqual(pack_kit_archives.tools_plan(deploy_pins(), path), {'held': '0', 'commit': '5' * 40, 'carried': ''})
+
+    def test_a_hold_names_its_staging_commit_and_goes_stale_when_staging_moves(self):
+        held = {'commit': '4' * 40, 'version': '0.6.1', 'digest': 'sha256:' + 'a' * 64, 'lock_sha256': 'b' * 64,
+                'carried': 'omega-tools-4e57d67.tgz', 'staging': '5' * 40}
+        path = pin_file(held)
+        choice = pack_kit_archives.tools_choice(deploy_pins(), '4' * 40, path)
+        self.assertTrue(choice['held'])
+        self.assertEqual(choice['digest'], held['digest'])
+        with self.assertRaises(SystemExit):   # a source other than the held commit
+            pack_kit_archives.tools_choice(deploy_pins(), '5' * 40, path)
+        with self.assertRaises(SystemExit):   # staging moved: the hold must be reviewed
+            pack_kit_archives.tools_choice(deploy_pins('7' * 40), '4' * 40, path)
+        self.assertEqual(pack_kit_archives.tools_plan(deploy_pins(), path)['carried'], 'omega-tools-4e57d67.tgz')
+
+    def test_the_checked_in_hold_matches_the_desktop_zips_tools(self):
+        spec = json.loads((pack_kit_archives.HERE / 'tools-pin.json').read_text())
+        carried = json.loads((pack_kit_archives.HERE / 'desktop-carried.json').read_text())
+        held = spec['held']
+        self.assertIn(held['carried'], {row['name'] for row in carried['files']})
+        self.assertEqual(held['carried'], 'omega-tools-' + held['commit'][:7] + '.tgz')
+
+    def test_set_app_adds_the_tools_entry_once(self):
+        release = {'apps': [{'id': 'omegadesign', 'path': 'omegadesign.zip'}]}
+        packed = {'bytes': 1, 'sha256': 'c' * 64, 'digest': 'sha256:' + 'd' * 64, 'prefix': 'p/', 'files': []}
+        pack_kit_archives.set_app(release, 'omega-tools', 'omega-tools.zip', packed)
+        pack_kit_archives.set_app(release, 'omega-tools', 'omega-tools.zip', dict(packed, bytes=2))
+        self.assertEqual([a['id'] for a in release['apps']], ['omegadesign', 'omega-tools'])
+        self.assertEqual(release['apps'][1]['bytes'], 2)
+
+
+class ServeTools(unittest.TestCase):
+    def test_tools_get_the_metta_runtime_and_sandbox_run(self):
+        import serve
+        root = Path(tempfile.mkdtemp())
+        prefix = root / 'runtime' / 'swipl'
+        (prefix / 'lib' / 'swipl').mkdir(parents=True)
+        (prefix / 'lib' / 'swipl' / 'boot.prc').write_bytes(b'synthetic')
+        config = {'runtime_root': str(root), 'swipl_bin': str(prefix / 'lib/swipl/bin/x86_64-linux/swipl'),
+                  'sandbox_python': str(root / 'venv/bin/python'), 'petta_path': str(root / 'runtime/PeTTa'),
+                  'app_pins': {'omegadesign': {}, 'omega-tools': {}}}
+        env = serve.tools_settings(config)
+        self.assertEqual(env['HIVE_SANDBOX_RUN_APPS'], 'omega-tools')
+        metta = json.loads(env['HIVE_SANDBOX_RUNTIMES'])['metta']
+        self.assertEqual(metta['exe'], config['sandbox_python'])
+        self.assertEqual(metta['reads'], [config['petta_path'], str(prefix)])
+        self.assertEqual(metta['env'], {'SWI_HOME_DIR': str(prefix / 'lib' / 'swipl')})
+        config['app_pins'] = {'omegadesign': {}}
+        self.assertEqual(serve.tools_settings(config), {})
+
+
 class StampPins(unittest.TestCase):
     def test_rewrites_the_runtime_and_create_lines(self):
         import stamp_desktop

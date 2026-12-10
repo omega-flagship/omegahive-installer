@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import shlex
 import tarfile
+import os
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -35,7 +36,7 @@ def catalogue():
     platform['source_payload']['prefix'] = 'source-root'
     apps = [{'id': name, 'path': 'payload/' + name + '.zip', 'prefix': name + '/1/',
              'bytes': 1, 'sha256': 'c' * 64, 'digest': 'sha256:' + 'd' * 64,
-             'files': [row('plugin.json', b'{}')]} for name in ('omegadesign',)]
+             'files': [row('plugin.json', b'{}')]} for name in ('omegadesign', 'omega-tools')]
     return {'schema': 'studio-linux-user-release/2', 'ready': True, 'release_id': 'test-1',
             'source_revision': '1' * 40, 'source_tree': '2' * 40, 'petta_commit': '3' * 40,
             'min_free_bytes': 5 * 1024**3, 'core_roots': sorted(install.CORE_ROOTS),
@@ -139,6 +140,45 @@ class InstallerTests(unittest.TestCase):
         self.assertIs(install.validate_catalogue(value), value)
         value['core_roots'].append('torch')
         with self.assertRaises(install.Refused): install.validate_catalogue(value)
+
+    def test_tools_app_is_required_beside_create(self):
+        # Mac and Windows parity (omega-flagship/omegahive#899): a Linux release without the Tools app, or with another
+        # app in its place or beside the pair, refuses before any setup.
+        for change in ('without-tools', 'without-create', 'extra', 'duplicate'):
+            with self.subTest(change=change):
+                value = catalogue()
+                if change == 'without-tools': value['apps'] = [a for a in value['apps'] if a['id'] != 'omega-tools']
+                if change == 'without-create': value['apps'] = [a for a in value['apps'] if a['id'] != 'omegadesign']
+                if change == 'extra': value['apps'].append(dict(value['apps'][0], id='omegaassist'))
+                if change == 'duplicate': value['apps'].append(copy.deepcopy(value['apps'][1]))
+                with self.assertRaisesRegex(install.Refused, 'Create and Tools'): install.validate_catalogue(value)
+
+    def test_own_home_folders_lose_group_write_without_a_manual_step(self):
+        with tempfile.TemporaryDirectory() as name:
+            home = Path(name).resolve()
+            local = home / '.local'; share = local / 'share'; share.mkdir(parents=True)
+            local.chmod(0o775); share.chmod(0o777)
+            with patch('sys.stdout'):
+                self.assertTrue(install.tighten_own_folder(local, home))
+                self.assertTrue(install.tighten_own_folder(share, home))
+            self.assertEqual(local.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(share.stat().st_mode & 0o777, 0o755)
+            install.plain(local, directory=True); install.plain(share, directory=True)
+            self.assertFalse(install.tighten_own_folder(local, home))   # already private: nothing to do
+
+    def test_folder_tightening_leaves_links_and_outside_paths_to_the_refusal(self):
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name).resolve(); home = base / 'home'; home.mkdir()
+            outside = base / 'outside'; outside.mkdir(); outside.chmod(0o777)
+            link = home / '.config'; link.symlink_to(outside)
+            self.assertFalse(install.tighten_own_folder(link, home))
+            self.assertFalse(install.tighten_own_folder(outside, home))
+            self.assertEqual(outside.stat().st_mode & 0o777, 0o777)
+            with patch.object(install.os, 'getuid', return_value=os.getuid() + 1):
+                inside = home / '.local'; inside.mkdir(); inside.chmod(0o775)
+                self.assertFalse(install.tighten_own_folder(inside, home))
+            self.assertEqual(inside.stat().st_mode & 0o777, 0o775)
+            with self.assertRaisesRegex(install.Refused, 'chmod go-w'): install.plain(outside, directory=True)
 
     def test_mock_llm_and_ambient_model_placeholders_refuse(self):
         for selected in ('mock', 'mock/free', '${OPENROUTER_API_KEY}', 'openrouter/'):
@@ -789,9 +829,24 @@ class InstallerTests(unittest.TestCase):
             native.assert_not_called()
 
     def test_complete_r8_uninstall_retires_only_pinned_manager_and_allows_reinstall(self):
+        self.r8_uninstall_then_reinstall()
+
+    def test_r8_reinstall_passes_under_both_common_umasks(self):
+        # The installer makes its bin folder 0700 and its private_dir guard insists on that; the fixture made it with
+        # the runner's umask, so at 022 it was 0755 and the guard refused. Both umasks must pass.
+        for mask in (0o022, 0o077):
+            with self.subTest(umask=oct(mask)):
+                old = os.umask(mask)
+                try:
+                    self.r8_uninstall_then_reinstall()
+                finally:
+                    os.umask(old)
+
+    def r8_uninstall_then_reinstall(self):
         with tempfile.TemporaryDirectory() as name:
             home = Path(name); paths = installed_fixture(home)
-            manager = paths['root'] / 'bin/install.py'; manager.parent.mkdir(); manager.write_bytes(b'owned manager')
+            # Made as the installer makes it (begin_progress: binroot.mkdir(mode=0o700)), whatever the umask.
+            manager = paths['root'] / 'bin/install.py'; manager.parent.mkdir(mode=0o700); manager.write_bytes(b'owned manager')
             state = json.loads(paths['state'].read_text())
             state.update(schema='studio-linux-user-installation/2', manager_pin={
                 'bytes': len(b'owned manager'), 'sha256': hashlib.sha256(b'owned manager').hexdigest()})

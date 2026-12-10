@@ -108,11 +108,22 @@ class ResumeTests(unittest.TestCase):
 
     def test_unsafe_config_is_reported_before_preflight_or_sudo(self):
         with tempfile.TemporaryDirectory() as d:
-            home=Path(d);(home/'.config').mkdir();(home/'.config').chmod(0o775)
+            home=Path(d).resolve();target=home/'real-config';target.mkdir();(home/'.config').symlink_to(target)
             instance=install.Installer(home,{},home)
-            with patch.object(install,'preflight') as preflight,patch.object(instance,'sudo') as sudo,self.assertRaisesRegex(install.Refused,r'\.config'):
+            with patch.object(install,'preflight') as preflight,patch.object(instance,'sudo') as sudo,self.assertRaisesRegex(install.Refused,r'plain file or folder'):
                 instance.install()
             preflight.assert_not_called();sudo.assert_not_called()
+
+    def test_group_writable_own_config_is_tightened_before_preflight(self):
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d).resolve();cfg=home/'.config';cfg.mkdir();cfg.chmod(0o775)
+            cat=catalogue();instance=install.Installer(home,cat,home)
+            class StopAtPreflight(RuntimeError):pass
+            with patch.object(install,'preflight',side_effect=StopAtPreflight) as preflight,patch.object(instance,'sudo') as sudo:
+                with self.assertRaises(StopAtPreflight):instance.install()
+            self.assertEqual(cfg.lstat().st_mode&0o777,0o755)
+            preflight.assert_called_once_with(home,cat['min_free_bytes'])
+            sudo.assert_not_called()
 
     def test_browser_failure_does_not_undo_completed_setup(self):
         instance=install.Installer(Path('/synthetic'),catalogue(),Path('/synthetic'))

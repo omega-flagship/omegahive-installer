@@ -1,0 +1,14 @@
+{
+ "schema": "omegahive-linux-tools-pin/1",
+ "about": "The Tools app the Linux kit carries follows the omega-tools commit in omegahive-deploy's pins.json, as the Mac and Windows zips do (omegahive install/staging_pins.py), unless held here. Set held to null to follow the deploy pin.",
+ "held": {
+  "commit": "4e57d67e0d4b133b4f25deb029d60e6219145889",
+  "version": "0.6.1",
+  "digest": "sha256:91a59354e52b83b76f6e1213a194c79e6c7236a6c7b2b3ab6269a5df381e5afc",
+  "lock_sha256": "694d207c1cd51baa7751de875ca4599e7ad41d43725fdb7b779ee0ee45505f26",
+  "carried": "omega-tools-4e57d67.tgz",
+  "staging": "575c5ffee0db8571d26099188ec3f1c9d1cb881f",
+  "reason": "Staging's omega-tools 575c5ff carries a pack receipt made against an older lock, so the hive's Tools registry raises reviewed-package-drift and /api/tools answers 409 (omega-flagship/omegahive#900). The installers keep 0.6.1 at 4e57d67, which answers 200 with 20 modules; the same hold is recorded in omegahive install/staging-exceptions.json.",
+  "follow_up": "When staging pins omega-tools#1 (a3596921, lock d117b535) or omegahive#900 merges, set held to null; the kit then packs the deploy pin's omega-tools commit."
+ }
+}

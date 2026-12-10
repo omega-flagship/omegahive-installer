@@ -186,6 +186,25 @@ def loader_agreement(config, environ=None):
     return expected
 
 
+def tools_settings(config):
+    """The Tools app's sandbox settings, as install/macos/omegahive.sh app_settings writes them on a Mac: it may run its
+    skills in the sandbox, as MeTTa on the hive's venv Python, which reads PeTTa and SWI-Prolog, and SWI_HOME_DIR names
+    the home a SWI-Prolog installed under its own prefix keeps (<prefix>/lib/swipl, install.py's cmake install into
+    <runtime>/runtime/swipl), since a job's scrubbed environment gives janus no other way to find it. Nothing when the
+    release carries no Tools app."""
+    if 'omega-tools' not in config['app_pins']:
+        return {}
+    prefix = Path(config['runtime_root']) / 'runtime' / 'swipl'
+    if not Path(config['swipl_bin']).is_relative_to(prefix):
+        prefix = Path(config['swipl_bin']).parent.parent
+    metta = {'exe': config['sandbox_python'], 'reads': [config['petta_path'], str(prefix)]}
+    home = prefix / 'lib' / 'swipl'
+    if (home / 'boot.prc').is_file():
+        metta['env'] = {'SWI_HOME_DIR': str(home)}
+    return {'HIVE_SANDBOX_RUN_APPS': 'omega-tools',
+            'HIVE_SANDBOX_RUNTIMES': json.dumps({'metta': metta}, sort_keys=True, separators=(',', ':'))}
+
+
 def main():
     require(sys.platform.startswith('linux') and os.getuid() == os.geteuid() != 0
             and not sys.flags.optimize, 'unprivileged_linux_required')
@@ -221,6 +240,7 @@ def main():
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
         'GIT_TERMINAL_PROMPT': '0', 'GIT_NO_LAZY_FETCH': '1', 'GIT_OPTIONAL_LOCKS': '0',
     }
+    env.update(tools_settings(config))
     if config['studio_maker_template'] is not None:
         env['HIVE_STUDIO_MAKER_TEMPLATE'] = config['studio_maker_template']
     if config['libpython_dir'] is not None:

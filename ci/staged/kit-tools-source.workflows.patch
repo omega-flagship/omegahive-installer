@@ -1,0 +1,99 @@
+Staged here only because the pushing token lacks GitHub's workflow scope (omega-flagship/omegahive#899).
+A maintainer applies it with: git apply ci/staged/kit-tools-source.workflows.patch && git rm ci/staged/kit-tools-source.workflows.patch
+It adds the Tools source step that kit-archives.yml and desktop-release.yml need before pack_kit_archives.py --tools-src.
+
+diff --git a/.github/workflows/desktop-release.yml b/.github/workflows/desktop-release.yml
+index 5a3a3a5..8d3b83f 100644
+--- a/.github/workflows/desktop-release.yml
++++ b/.github/workflows/desktop-release.yml
+@@ -112,6 +112,31 @@ jobs:
+           persist-credentials: false
+           token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+ 
++      # The Tools app: omega-tools at the deploy pin's commit, or the release tools-pin.json holds it at (the tarball
++      # the Mac and Windows zips carry, checked against desktop-carried.json and, when packed, the held digest and lock).
++      - name: Tools source
++        id: tools
++        run: python3 release/deploy/linux/pack_kit_archives.py --tools-plan /tmp/pins.json
++
++      - uses: actions/checkout@v4
++        if: steps.tools.outputs.held == '0'
++        with:
++          repository: omega-flagship/omega-tools
++          ref: ${{ steps.tools.outputs.commit }}
++          path: tools-src
++          persist-credentials: false
++          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
++
++      - name: Held Tools release
++        if: steps.tools.outputs.held == '1'
++        env:
++          GH_TOKEN: ${{ github.token }}
++          CARRIED: ${{ steps.tools.outputs.carried }}
++        run: |
++          python3 release/deploy/linux/desktop_inputs.py carried --dest "$RUNNER_TEMP/carried"
++          mkdir tools-src
++          tar -xzf "$RUNNER_TEMP/carried/$CARRIED" -C tools-src
++
+       - name: Pinned omegahive-ui dist
+         env:
+           GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+@@ -124,10 +149,12 @@ jobs:
+         run: |
+           python3 release/deploy/linux/pack_kit_archives.py \
+             --hive hive-src --deploy-pins /tmp/pins.json --design-src design-src \
++            --tools-src tools-src --tools-commit "${{ steps.tools.outputs.commit }}" \
+             --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json" \
+             --create-stamp "$RUNNER_TEMP/create.json"
+           test -f release/deploy/linux/kit-inputs/source.tar.gz
+           test -f release/deploy/linux/kit-inputs/omegadesign.zip
++          test -f release/deploy/linux/kit-inputs/omega-tools.zip
+           test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz
+ 
+       - name: Runtime release for the hive's SWI-Prolog pins
+diff --git a/.github/workflows/kit-archives.yml b/.github/workflows/kit-archives.yml
+index c94a692..52395e7 100644
+--- a/.github/workflows/kit-archives.yml
++++ b/.github/workflows/kit-archives.yml
+@@ -91,6 +91,31 @@ jobs:
+           persist-credentials: false
+           token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+ 
++      # The Tools app: omega-tools at the deploy pin's commit, or the release tools-pin.json holds it at (the tarball
++      # the Mac and Windows zips carry, checked against desktop-carried.json and, when packed, the held digest and lock).
++      - name: Tools source
++        id: tools
++        run: python3 release/deploy/linux/pack_kit_archives.py --tools-plan /tmp/pins.json
++
++      - uses: actions/checkout@v4
++        if: steps.tools.outputs.held == '0'
++        with:
++          repository: omega-flagship/omega-tools
++          ref: ${{ steps.tools.outputs.commit }}
++          path: tools-src
++          persist-credentials: false
++          token: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
++
++      - name: Held Tools release
++        if: steps.tools.outputs.held == '1'
++        env:
++          GH_TOKEN: ${{ github.token }}
++          CARRIED: ${{ steps.tools.outputs.carried }}
++        run: |
++          python3 release/deploy/linux/desktop_inputs.py carried --dest "$RUNNER_TEMP/carried"
++          mkdir tools-src
++          tar -xzf "$RUNNER_TEMP/carried/$CARRIED" -C tools-src
++
+       - name: Pinned omegahive-ui dist
+         env:
+           GH_TOKEN: ${{ secrets.OMEGAHIVE_INSTALLER_READ_TOKEN }}
+@@ -106,7 +131,9 @@ jobs:
+           python3 release/deploy/linux/pack_kit_archives.py \
+             --hive hive-src --deploy-pins /tmp/pins.json \
+             --design-src design-src \
++            --tools-src tools-src --tools-commit "${{ steps.tools.outputs.commit }}" \
+             --ui-dist "$RUNNER_TEMP/ui-dist" --ui-source "$RUNNER_TEMP/ui-source.json"
+           test -f release/deploy/linux/kit-inputs/source.tar.gz
+           test -f release/deploy/linux/kit-inputs/omegadesign.zip
++          test -f release/deploy/linux/kit-inputs/omega-tools.zip
+           test -f release/deploy/linux/kit-inputs/ui-dist-r2.tar.gz

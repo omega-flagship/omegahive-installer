@@ -4,6 +4,8 @@
 source.tar.gz is packed from the deploy pin's hive commit in the omegahive checkout
 named by --hive, and the UI tar from --ui-dist, which must be the pinned omegahive-ui
 image's /app/dist. install.py, bootstrap.py, and installer.sh are copied beside them.
+omegadesign.zip is packed from --design-src and omega-tools.zip from --tools-src, the
+omega-tools commit the deploy pin names or the one tools-pin.json holds (--tools-commit).
 """
 import gzip
 import hashlib
@@ -230,23 +232,26 @@ def source_digest(folder):
     return 'sha256:' + digest.hexdigest()
 
 
-def pack_create(folder, dest):
-    """Zip omegadesign-app the way both installers unpack it."""
+def pack_app(folder, dest, app_id, lock):
+    """Zip one app folder the way both installers unpack it: <app_id>-release/<version>/ and every file but the
+    SKIP_APP ones, with the hive's source digest and the sha256 of the one file its pin binds (lock, relative)."""
     folder = Path(folder)
     manifest = json.loads((folder / 'plugin.json').read_text())
+    if manifest.get('id') not in (None, app_id):
+        raise SystemExit(f"{folder} holds the app {manifest.get('id')!r}, not {app_id}")
     version = manifest.get('version')
     if not isinstance(version, str) or not version:
-        raise SystemExit('omegadesign plugin.json has no version')
-    lock = folder / 'ui' / 'bundle.lock.json'
+        raise SystemExit(f'{app_id} plugin.json has no version')
+    lock = folder / lock
     if not lock.is_file():
-        raise SystemExit('omegadesign has no ui/bundle.lock.json')
-    prefix = f'omegadesign-release/{version}/'
+        raise SystemExit(f'{app_id} has no {lock.relative_to(folder)}')
+    prefix = f'{app_id}-release/{version}/'
     files = []
     for path in sorted(p for p in folder.rglob('*') if p.is_file()):
         if set(path.relative_to(folder).parts) & SKIP_APP:
             continue
         if path.is_symlink():
-            raise SystemExit(f'Create contains a symlink: {path}')
+            raise SystemExit(f'{app_id} contains a symlink: {path}')
         rel = path.relative_to(folder).as_posix()
         body = path.read_bytes()
         mode = '100755' if path.stat().st_mode & 0o111 else '100644'
@@ -284,7 +289,64 @@ def pack_create(folder, dest):
     }
 
 
-def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=None):
+def pack_create(folder, dest):
+    """Zip omegadesign-app the way both installers unpack it."""
+    return pack_app(folder, dest, 'omegadesign', 'ui/bundle.lock.json')
+
+
+TOOLS_PIN = HERE / 'tools-pin.json'
+
+
+def tools_choice(deploy, tools_commit, pin_path=TOOLS_PIN):
+    """Which omega-tools the kit carries: the deploy pin's own commit, unless tools-pin.json holds it at another,
+    reviewed one (omegahive's install/staging-exceptions.json records the same hold for the Mac and Windows zips).
+    tools_commit is the commit of the source folder given; a held pin also names the digest and lock the packed folder
+    must give, so the kit never carries a Tools release no installer was checked with."""
+    staging = deploy['repos']['omega-tools']['commit']
+    spec = json.loads(Path(pin_path).read_text())
+    if spec.get('schema') != 'omegahive-linux-tools-pin/1':
+        raise SystemExit('tools-pin.json has another schema')
+    held = spec.get('held')
+    if held is None:
+        if tools_commit != staging:
+            raise SystemExit(f'the Tools source is {tools_commit}, the deploy pin is {staging}')
+        return {'commit': staging, 'held': False}
+    if held.get('staging') != staging:
+        raise SystemExit(f"tools-pin.json holds Tools against staging {held.get('staging')}, the deploy pin is now "
+                         f'{staging}: review the hold (remove it if staging carries the fix)')
+    if tools_commit != held['commit']:
+        raise SystemExit(f"the Tools source is {tools_commit}, tools-pin.json holds {held['commit']}")
+    return {'commit': held['commit'], 'held': True, 'digest': held['digest'], 'lock_sha256': held['lock_sha256'],
+            'version': held['version']}
+
+
+def tools_plan(deploy, pin_path=TOOLS_PIN):
+    """Where the workflow takes the Tools source from: the held tarball the desktop zips carry (desktop_inputs.py
+    carried), or a checkout of omega-tools at the deploy pin's commit."""
+    staging = deploy['repos']['omega-tools']['commit']
+    held = json.loads(Path(pin_path).read_text()).get('held')
+    if held is None:
+        return {'held': '0', 'commit': staging, 'carried': ''}
+    carried = json.loads((HERE / 'desktop-carried.json').read_text())
+    if held['carried'] not in {row['name'] for row in carried['files']}:
+        raise SystemExit(f"desktop-carried.json does not carry {held['carried']}, the Tools release tools-pin.json holds")
+    tools_choice(deploy, held['commit'], pin_path)
+    return {'held': '1', 'commit': held['commit'], 'carried': held['carried']}
+
+
+def set_app(release, app_id, path, packed):
+    """Put the packed app into the release manifest, replacing its entry or adding one."""
+    entry = {'id': app_id, 'path': path, 'bytes': packed['bytes'], 'sha256': packed['sha256'],
+             'digest': packed['digest'], 'prefix': packed['prefix'], 'files': packed['files']}
+    for app in release['apps']:
+        if app['id'] == app_id:
+            app.update(entry)
+            return
+    release['apps'].append(entry)
+
+
+def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=None, tools_src=None,
+             tools_commit=None):
     """Point the workspace kit at the hive commit and the pinned UI image."""
     if ui_dist is None or ui_source is None:
         raise SystemExit('--deploy-pins needs --ui-dist and --ui-source')
@@ -354,8 +416,16 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
                 replaced = True
         if not replaced:
             raise SystemExit('the kit has no omegadesign app to retarget')
-    if [app['id'] for app in release['apps']] != ['omegadesign']:
-        raise SystemExit('the kit must carry Create and no other app')
+    if tools_src is not None:
+        choice = tools_choice(deploy, tools_commit)
+        packed = pack_app(tools_src, INPUTS / 'omega-tools.zip', 'omega-tools', 'release-data.lock.json')
+        if choice['held'] and (packed['digest'], packed['lock_sha256'], packed['version']) != (
+                choice['digest'], choice['lock_sha256'], choice['version']):
+            raise SystemExit('the held Tools source does not give the digest, lock and version tools-pin.json records')
+        set_app(release, 'omega-tools', 'omega-tools.zip', packed)
+        tools_pin = {'path': 'omega-tools.zip', 'bytes': packed['bytes'], 'sha256': packed['sha256']}
+    if sorted(app['id'] for app in release['apps']) != ['omega-tools', 'omegadesign']:
+        raise SystemExit('the kit must carry Create and the Tools app and no other app: pass --tools-src')
     release['release_id'] = release_id_for(deploy)
     # Copy the helpers before serializing the release: the release names the helper by
     # bytes and sha256, and build_kit refuses a pin that disagrees with the outer artifact.
@@ -386,7 +456,12 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
     by_name['ui-dist-r2.manifest.json'] = release['ui_prebuilt']['manifest']
     if design_src is not None:
         by_name['omegadesign.zip'] = design_pin
-    spec['artifacts'] = [by_name[row['path']] for row in spec['artifacts'] if row['path'] != 'omegaassist.zip']
+    order = [row['path'] for row in spec['artifacts'] if row['path'] != 'omegaassist.zip']
+    if tools_src is not None:
+        by_name['omega-tools.zip'] = tools_pin
+        if 'omega-tools.zip' not in order:
+            order.insert(order.index('omegadesign.zip') + 1, 'omega-tools.zip')
+    spec['artifacts'] = [by_name[name] for name in order]
     spec['release_manifest'] = release_pin
     spec['installer_template'] = copies['installer.sh']
     body = (json.dumps(spec, indent=1, sort_keys=True) + '\n').encode()
@@ -397,15 +472,27 @@ def retarget(hive, pins_path, ui_dist, ui_source, design_src=None, create_stamp=
 
 
 def main():
+    if '--tools-plan' in sys.argv:
+        plan = tools_plan(json.loads(Path(argument('--tools-plan')).read_text()))
+        lines = ''.join(f'{key}={value}\n' for key, value in plan.items())
+        print(lines, end='')
+        if os.environ.get('GITHUB_OUTPUT'):
+            with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:
+                handle.write(lines)
+        return
     hive = argument('--hive')
     deploy_pins = argument('--deploy-pins')
     ui_dist = argument('--ui-dist')
     ui_source = argument('--ui-source')
     design_src = argument('--design-src') if '--design-src' in sys.argv else None
     create_stamp = argument('--create-stamp') if '--create-stamp' in sys.argv else None
+    tools_src = argument('--tools-src') if '--tools-src' in sys.argv else None
+    tools_commit = argument('--tools-commit') if '--tools-commit' in sys.argv else None
+    if tools_src is not None and (tools_commit is None or re.fullmatch('[a-f0-9]{40}', tools_commit) is None):
+        raise SystemExit('--tools-src needs --tools-commit, the 40-hex commit the folder holds')
     if hive is None or deploy_pins is None:
         raise SystemExit('pack_kit_archives.py needs --hive and --deploy-pins')
-    retarget(Path(hive), deploy_pins, ui_dist, ui_source, design_src, create_stamp)
+    retarget(Path(hive), deploy_pins, ui_dist, ui_source, design_src, create_stamp, tools_src, tools_commit)
     print('retargeted')
 
 
